@@ -60,15 +60,12 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          TPL_DIR="$(find "${BLAZIUM_TEMPLATE}" -mindepth 1 -maxdepth 3 -type f -name '*web*' -printf '%h\n' | head -n 1)"
-          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.local/share/blazium/export_templates"
-          for target in \
-            "$HOME/.local/share/blazium/export_templates/${BLAZIUM_INSTALLED_VERSION}.release" \
-            "$HOME/.local/share/blazium/export_templates/4.3.2.stable.blazium" \
-            "$HOME/.local/share/godot/export_templates/${BLAZIUM_INSTALLED_VERSION}.release" \
-            "$HOME/.local/share/godot/export_templates/4.3.2.stable.blazium"; do
-            [ -e "$target" ] || ln -s "${TPL_DIR}" "$target"
-          done
+          TPL_DIR="$(find "${BLAZIUM_TEMPLATE}" -mindepth 1 -maxdepth 3 -type f -name 'web_nothreads_release.zip' -printf '%h\n' | head -n 1)"
+          test -f "${TPL_DIR}/web_nothreads_release.zip"
+          sed -i \
+            -e "s|^custom_template/release=.*|custom_template/release=\"${TPL_DIR}/web_nothreads_release.zip\"|" \
+            -e "s|^custom_template/debug=.*|custom_template/debug=\"${TPL_DIR}/web_nothreads_debug.zip\"|" \
+            export_presets.cfg
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
             version="${GITHUB_REF_NAME#v}"
           elif [ -n "${INPUT_VERSION}" ]; then
@@ -77,7 +74,7 @@ jobs:
             version="0.1.${GITHUB_RUN_NUMBER}"
           fi
           mkdir -p dist/blazium/web
-          Blazium --headless --verbose --path . --export-release "Web" dist/blazium/web/index.html
+          Blazium --headless --path . --export-release "Web" dist/blazium/web/index.html
           node blazium/gen-addfiles.mjs --dir dist/blazium/web --version "$version"
           cat dist/blazium/web/addfiles.yml
 
