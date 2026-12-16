@@ -139,11 +139,12 @@ static func dig_step(mountain: Dictionary, seat: int, card: Dictionary, is_blast
 	var dwarf: Dictionary = mountain["dwarves"][seat]
 	var cur_x: int = int(dwarf["x"])
 	var cur_y: int = int(dwarf["y"])
+	var prev_mood: String = String(dwarf.get("mood", "keen"))
 	var card_rank: int = int(card.get("rank", 1))
 	var card_seam: String = String(card.get("seam", "gold"))
 
 	# Pick target neighbor: prefer deeper toward the Sealed Vault (cols 3..4, Layer 4),
-	# or matching ore seam nearby.
+	# matching ore seam nearby, or magma when soaked so dwarves quench it into Obsidian Glass!
 	var best_x: int = cur_x
 	var best_y: int = mini(cur_y + 1, LAYERS - 1)
 	var best_score: int = -999
@@ -169,7 +170,7 @@ static func dig_step(mountain: Dictionary, seat: int, card: Dictionary, is_blast
 		elif t["kind"] == TILE_WATER:
 			score -= 6
 		elif t["kind"] == TILE_MAGMA:
-			score -= 9
+			score += 18 if (prev_mood == "soaked" and card_rank != 3 and not is_blast) else -9
 		elif t["kind"] == TILE_DUG:
 			score -= 3
 		# Gentle pull toward center vault columns 3..4
@@ -190,6 +191,8 @@ static func dig_step(mountain: Dictionary, seat: int, card: Dictionary, is_blast
 		"pillar_delta": 0,
 		"flooded_row": -1,
 		"mood": "keen",
+		"prev_mood": prev_mood,
+		"quenched_magma": false,
 	}
 
 	# Brace cards shore up a pillar instead of weakening the roof!
@@ -220,10 +223,18 @@ static func dig_step(mountain: Dictionary, seat: int, card: Dictionary, is_blast
 			mountain["pillars"] = maxi(0, int(mountain["pillars"]) - 1)
 			event["mood"] = "soaked"
 		elif old_kind == TILE_MAGMA:
-			event["bonus_gold"] = 12
-			event["pillar_delta"] = -1
-			mountain["pillars"] = maxi(0, int(mountain["pillars"]) - 1)
-			event["mood"] = "singed"
+			if prev_mood == "soaked" and not is_blast:
+				# Fail-forward ecology: a soaked dwarf quenches magma into Obsidian Glass!
+				target["quenched"] = true
+				event["bonus_gold"] = 15
+				event["pillar_delta"] = 0
+				event["quenched_magma"] = true
+				event["mood"] = "gleeful"
+			else:
+				event["bonus_gold"] = 12
+				event["pillar_delta"] = -1
+				mountain["pillars"] = maxi(0, int(mountain["pillars"]) - 1)
+				event["mood"] = "singed"
 
 	if is_blast:
 		var crack: int = 3 if mountain["trait"]["id"] == "magma_rift" else 2
@@ -237,6 +248,24 @@ static func dig_step(mountain: Dictionary, seat: int, card: Dictionary, is_blast
 	dwarf["mood"] = event["mood"]
 	survey_tile(mountain, best_x, best_y)
 	return event
+
+
+static func has_adjacent_magma(mountain: Dictionary, seat: int) -> bool:
+	var grid: Array = mountain.get("grid", [])
+	var dwarves: Array = mountain.get("dwarves", [])
+	if grid.is_empty() or seat < 0 or seat >= dwarves.size():
+		return false
+	var dwarf: Dictionary = dwarves[seat]
+	var cur_x: int = int(dwarf["x"])
+	var cur_y: int = int(dwarf["y"])
+	for delta in [Vector2i(0, 1), Vector2i(-1, 1), Vector2i(1, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+		var nx: int = cur_x + delta.x
+		var ny: int = cur_y + delta.y
+		if nx >= 0 and nx < COLS and ny >= 0 and ny < LAYERS:
+			var t: Dictionary = grid[ny][nx]
+			if bool(t.get("surveyed", false)) and String(t.get("kind", "")) == TILE_MAGMA:
+				return true
+	return false
 
 
 static func _generate_mountain_name(rng: DeepRng) -> String:

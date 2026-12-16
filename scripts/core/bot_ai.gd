@@ -75,17 +75,35 @@ static func _choose_seam(kernel: RulesKernel, seat: int) -> Dictionary:
 
 
 static func _choose_bury(kernel: RulesKernel, seat: int) -> Dictionary:
-	## Tractor mind-game: bury Gas Traps (to bait snipers) or lowest-power high-relic cards!
+	## Tractor mind-game: bury Gas Traps (to bait snipers) or low-power cards,
+	## while strictly protecting Right/Left Bowers and Magma Drill Rockets in hand.
 	var hand: Array = kernel.clans[seat]["hand"].duplicate()
 	hand.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var sa: int = (100 if a.get("is_trap", false) else 0) - CardDefs.card_power(a, kernel.active_seam)
-		var sb: int = (100 if b.get("is_trap", false) else 0) - CardDefs.card_power(b, kernel.active_seam)
+		var sa: int = _bury_score(a, kernel.active_seam)
+		var sb: int = _bury_score(b, kernel.active_seam)
 		if sa != sb:
 			return sa > sb
 		return int(a["uid"]) < int(b["uid"])
 	)
 	var uids: Array[int] = [int(hand[0]["uid"]), int(hand[1]["uid"]), int(hand[2]["uid"])]
 	return {"type": "bury_vault", "payload": {"uids": uids}}
+
+
+static func _bury_score(card: Dictionary, active_seam: String) -> int:
+	if card.get("is_trap", false):
+		return 120 # Best Vault bait for rivals!
+	if card.get("is_rocket", false):
+		return -200 # Never bury a Magma Drill Rocket
+	if CardDefs.is_right_bower(card, active_seam):
+		return -180 # Never bury Right Bower
+	if CardDefs.is_left_bower(card, active_seam):
+		return -160 # Never bury Left Bower
+	var pwr: int = CardDefs.card_power(card, active_seam)
+	var score: int = 30 - pwr
+	# Prefer shedding heavy Rank-6 non-trump Boulder deadwood into the Vault
+	if int(card.get("rank", 0)) == 6 and CardDefs.effective_seam(card, active_seam) != active_seam:
+		score += 12
+	return score
 
 
 static func _choose_snatch(kernel: RulesKernel, seat: int, style: String) -> Dictionary:
@@ -113,10 +131,22 @@ static func _choose_dig(kernel: RulesKernel, seat: int, style: String) -> Dictio
 	if layoffs.size() > 0:
 		return {"type": "layoff", "payload": layoffs[0]}
 
-	# 3. Sound the Horn if Slag is low and safe
+	# 3. Sound the Horn with undercut-aware risk math
 	if kernel.can_sound_horn(seat):
 		var slag: int = kernel.compute_slag(seat)
-		if slag <= 6 or (style == "cautious" and slag <= RulesKernel.KNOCK_SLAG_LIMIT):
+		var pillars: int = int(kernel.mountain.get("pillars", 12))
+		var min_rival_cards: int = 99
+		for s in range(RulesKernel.MAX_SEATS):
+			if s != seat and not bool(kernel.clans[s]["escaped"]):
+				min_rival_cards = mini(min_rival_cards, kernel.clans[s]["hand"].size())
+		var rival_looks_low: bool = (min_rival_cards <= 3)
+		if slag <= 2:
+			return {"type": "sound_horn", "payload": {}}
+		if slag <= 6 and not rival_looks_low:
+			return {"type": "sound_horn", "payload": {}}
+		if pillars <= 3 and slag <= RulesKernel.KNOCK_SLAG_LIMIT:
+			return {"type": "sound_horn", "payload": {}}
+		if style == "cautious" and slag <= 8 and not rival_looks_low:
 			return {"type": "sound_horn", "payload": {}}
 
 	# 4. Detonate Dynamite/Rocket on key late turns (or when Foreman needs tempo)
@@ -124,24 +154,42 @@ static func _choose_dig(kernel: RulesKernel, seat: int, style: String) -> Dictio
 	if not bomb.is_empty() and (kernel.turn_index >= 3 or seat == kernel.foreman_seat):
 		return {"type": "blast_bomb", "payload": {}}
 
-	# 5. Pick best card for current turn (hold top trump for Turn 5 Vault break!)
+	# 5. Pick best card for current turn (leverage tipsy +2, soaked magma quench, hold top trump for Turn 5)
 	var chosen: Dictionary = hand[0]
 	var best_val: int = -999
 	var trick_high: int = 0
 	for entry in kernel.current_trick:
 		trick_high = maxi(trick_high, int(entry["power"]))
 
+	var mood: String = kernel.get_dwarf_mood(seat)
+	var tipsy_bonus: int = 2 if mood == "tipsy" else 0
+	var can_quench_magma: bool = (mood == "soaked") and MountainGen.has_adjacent_magma(kernel.mountain, seat)
+	var pillars_now: int = int(kernel.mountain.get("pillars", 12))
+	var boost_rank: int = int(kernel.mountain["trait"]["boost_rank"])
+
 	for card in hand:
-		var pwr: int = CardDefs.card_power(card, kernel.active_seam, int(kernel.mountain["trait"]["boost_rank"]))
-		var val: int = pwr
-		if kernel.turn_index < 4 and pwr >= 18:
+		var base_pwr: int = CardDefs.card_power(card, kernel.active_seam, boost_rank)
+		var eff_seam: String = CardDefs.effective_seam(card, kernel.active_seam)
+		var eff_pwr: int = base_pwr
+		if kernel.current_trick.size() > 0 and eff_seam != kernel.trick_lead_seam and eff_seam != kernel.active_seam and not card.get("is_rocket", false):
+			eff_pwr = maxi(1, eff_pwr - 4)
+		eff_pwr += tipsy_bonus
+
+		var val: int = eff_pwr
+		if kernel.turn_index < 4 and base_pwr >= 18:
 			val -= 8 # Save Bowers / Rockets for Turn 5 Vault Break
-		if trick_high > 0 and pwr > trick_high:
-			val += 10
-		elif trick_high > 0 and pwr <= trick_high:
-			val = 20 - pwr # Dump weak card if unable to beat current lead
-		if int(card.get("rank", 0)) == 6 and int(kernel.mountain["pillars"]) <= 4:
+		if trick_high > 0 and eff_pwr > trick_high:
+			val += 12 if tipsy_bonus > 0 else 10 # Capitalize on tipsy +2 swing!
+		elif trick_high > 0 and eff_pwr <= trick_high:
+			val = 20 - base_pwr # Dump weak card if unable to beat current lead
+		if int(card.get("rank", 0)) == 6 and pillars_now <= 4:
 			val += 12 # Shed heavy Boulder before collapse!
+		# Soaked dwarf next to Magma: avoid Brace (rank 3) so normal dig quenches Magma for +15g & 0 pillar loss
+		if can_quench_magma:
+			if int(card.get("rank", 0)) == 3 and pillars_now > 3:
+				val -= 14
+			elif int(card.get("rank", 0)) != 3:
+				val += 6
 		if val > best_val:
 			best_val = val
 			chosen = card
