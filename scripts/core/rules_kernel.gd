@@ -68,7 +68,7 @@ var last_math_note: String = ""
 var match_winner_seat: int = -1
 
 
-func start_match(match_seed: int, human_seats: Array[int] = [0]) -> void:
+func start_match(match_seed: int, human_seats: Array = [0]) -> void:
 	seed_value = match_seed
 	rng = DeepRng.new(match_seed)
 	expedition = 0
@@ -223,17 +223,17 @@ func get_trick_summary() -> Array[Dictionary]:
 			dwarf_name = String(dwarves[s].get("name", clans[s]["clan"]))
 
 		var card_label: String = "Dig"
-		var sym: String = "◈"
+		var sym: String = "G"
 		if is_blast:
 			card_label = "ROCKET" if cards.size() == 2 else "BLAST x4"
-			sym = "▲"
+			sym = "DRL"
 		elif cards.size() > 0:
 			var c: Dictionary = cards[0]
-			sym = String(c.get("symbol", "◈"))
+			sym = String(c.get("symbol", "G"))
 			if CardDefs.is_right_bower(c, active_seam):
-				card_label = "★RIGHT"
+				card_label = "*RIGHT"
 			elif CardDefs.is_left_bower(c, active_seam):
-				card_label = "★LEFT"
+				card_label = "*LEFT"
 			else:
 				card_label = String(c.get("name", c.get("short", "Card")))
 

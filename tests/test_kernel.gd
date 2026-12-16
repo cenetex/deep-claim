@@ -6,7 +6,7 @@ extends SceneTree
 var failures: Array[String] = []
 
 
-func _init() -> void:
+func _initialize() -> void:
 	_test_rng_determinism()
 	_test_euchre_bowers()
 	_test_full_ai_matches_and_replay_parity()
@@ -17,6 +17,7 @@ func _init() -> void:
 	_test_snatch_and_kong_royalty()
 	_test_horn_knock_and_undercut()
 	_test_bomb_cap_and_chronicle_cleanliness()
+	_test_main_scene_boot_and_controls()
 
 	if failures.is_empty():
 		print("ok: all Deep Claim kernel tests passed")
@@ -332,3 +333,24 @@ func _test_bomb_cap_and_chronicle_cleanliness() -> void:
 		var lower: String = line.to_lower()
 		for b in banned:
 			_assert_true(not lower.contains(b), "Banned slop phrase in chronicle: %s" % line)
+
+
+func _test_main_scene_boot_and_controls() -> void:
+	## Actually instantiate res://scenes/main.tscn so runtime signal/type bugs
+	## (like Array -> Array[int] conversion) can NEVER reach Web export!
+	var packed := load("res://scenes/main.tscn") as PackedScene
+	_assert_true(packed != null, "Failed to load res://scenes/main.tscn")
+	if packed == null:
+		return
+	var table := packed.instantiate() as MainTable
+	_assert_true(table != null, "Root of main.tscn must be MainTable")
+	if table == null:
+		return
+	root.add_child(table)
+	_assert_true(table.kernel.clans.size() == 4, "MainTable did not initialize 4 clans on _ready()")
+	_assert_true(not table.kernel.mountain.is_empty(), "MainTable did not generate mountain on _ready()")
+	_assert_true(table.hand_tray.get_child_count() == 7, "MainTable should deal 7 visible cards on boot, got %d" % table.hand_tray.get_child_count())
+	_assert_true(table.action_buttons.size() == 4, "MainTable must have 4 action buttons")
+	_assert_true(table.action_buttons[0].visible and table.action_buttons[0].text != "", "First action button must have non-empty label on boot")
+	_assert_true(table.turn_label.text != "", "Turn prompt banner must be populated on boot")
+	table.free()

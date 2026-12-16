@@ -40,13 +40,13 @@ const SEAM_COLORS: Dictionary = {
 	"crystal": Color("#62b4a8"),
 }
 
-# Mountain strata rock washes (painted earth tones, never muddy yellow)
+# Mountain strata rock washes (warm lantern-lit painted earth tones)
 const STRATA_COLORS: Array[Color] = [
-	Color("#2d2834"), # Layer 0: Upper Shale
-	Color("#262b38"), # Layer 1: Wet Limestone
-	Color("#232e35"), # Layer 2: Fungal Basalt
-	Color("#32222c"), # Layer 3: Ironstone Rift
-	Color("#3b1f22"), # Layer 4: Magma Vault
+	Color("#3c3347"), # Layer 0: Upper Shale
+	Color("#313c4e"), # Layer 1: Wet Limestone
+	Color("#2c4048"), # Layer 2: Fungal Basalt
+	Color("#472e3a"), # Layer 3: Ironstone Rift
+	Color("#55282c"), # Layer 4: Magma Vault
 ]
 
 const CLAN_COLORS: Array[Color] = [

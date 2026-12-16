@@ -1,10 +1,10 @@
 shader_type canvas_item;
 
-// Unified subterranean diorama shader: warm lantern glow, painted paper grain,
-// deep-cavern vignette, and subtle pillar-stress tremor (disabled under reduced_motion).
+// Unified subterranean diorama shader: warm lantern bloom, soft painted paper grain,
+// gentle edge framing, and subtle roof-stress tremor (disabled under reduced_motion).
 
-uniform vec2 lantern_pos = vec2(0.5, 0.35);
-uniform float lantern_radius : hint_range(0.15, 0.9) = 0.48;
+uniform vec2 lantern_pos = vec2(0.5, 0.42);
+uniform float lantern_radius : hint_range(0.15, 0.9) = 0.56;
 uniform float stress : hint_range(0.0, 1.0) = 0.0;
 uniform float reduced_motion : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 seam_tint = vec3(0.95, 0.78, 0.45);
@@ -20,31 +20,29 @@ void fragment() {
 	float motion_scale = 1.0 - reduced_motion;
 	float t = TIME * motion_scale;
 
-	// Subtle roof tremor when support pillars run low
-	float quake = stress * stress * 0.004 * motion_scale;
-	uv.x += sin(t * 28.0 + uv.y * 12.0) * quake;
+	float quake = stress * stress * 0.0025 * motion_scale;
+	uv.x += sin(t * 26.0 + uv.y * 12.0) * quake;
 
 	vec4 base = texture(TEXTURE, uv) * COLOR;
 
-	// Warm lantern pool around active delve blended gently with Active Seam tint
+	// Warm lantern pool around active delve
 	float d = distance(uv, lantern_pos);
-	float flicker = 1.0 + sin(t * 4.7) * 0.025 * motion_scale;
+	float flicker = 1.0 + sin(t * 4.2) * 0.02 * motion_scale;
 	float glow = smoothstep(lantern_radius * flicker, 0.0, d);
-	vec3 warm_tint = mix(vec3(0.95, 0.78, 0.45), seam_tint, 0.25);
-	base.rgb += warm_tint * glow * 0.15;
+	vec3 warm_tint = mix(vec3(0.96, 0.80, 0.48), seam_tint, 0.30);
+	base.rgb += warm_tint * glow * 0.11;
 
-	// Painted paper grain + subtle horizontal brushstroke wash
-	float grain = (hash21(floor(uv * vec2(260.0, 180.0))) - 0.5) * 0.04;
-	float stroke = (hash21(floor(uv * vec2(48.0, 190.0))) - 0.5) * 0.02;
-	base.rgb += grain + stroke;
+	// Subtle painted paper texture
+	float grain = (hash21(floor(uv * vec2(260.0, 180.0))) - 0.5) * 0.018;
+	base.rgb += grain;
 
-	// Soft subterranean depth vignette
-	float vig = smoothstep(0.94, 0.30, distance(uv, vec2(0.5, 0.5)));
-	base.rgb *= mix(0.66, 1.0, vig);
+	// Light storybook vignette (keeps subterranean artwork bright and legible)
+	float vig = smoothstep(1.05, 0.40, distance(uv, vec2(0.5, 0.5)));
+	base.rgb *= mix(0.84, 1.0, vig);
 
-	// Crimson stress rim when pillars <= 3
-	float rim = smoothstep(0.45, 0.85, distance(uv, vec2(0.5, 0.5)));
-	base.rgb = mix(base.rgb, vec3(0.55, 0.21, 0.24), rim * stress * 0.34);
+	// Crimson rim pulse only when support pillars run critically low
+	float rim = smoothstep(0.52, 0.90, distance(uv, vec2(0.5, 0.5)));
+	base.rgb = mix(base.rgb, vec3(0.58, 0.22, 0.25), rim * stress * 0.25);
 
 	COLOR = base;
 }

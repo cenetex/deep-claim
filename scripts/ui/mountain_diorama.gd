@@ -191,18 +191,22 @@ func _draw() -> void:
 	if mountain.is_empty():
 		return
 
-	var pad: float = 8.0
-	var header_h: float = 16.0
+	var pad: float = 6.0
+	var sky_h: float = clampf(size.y * 0.14, 42.0, 66.0)
 	var inner := Rect2(
 		pad,
-		pad + header_h,
+		pad + sky_h,
 		maxf(10.0, size.x - pad * 2.0),
-		maxf(10.0, size.y - pad * 2.0 - header_h)
+		maxf(10.0, size.y - pad * 2.0 - sky_h)
 	)
+	var sky_rect := Rect2(pad, pad, inner.size.x, sky_h)
 	var cell_w: float = inner.size.x / float(MountainGen.COLS)
 	var cell_h: float = inner.size.y / float(MountainGen.LAYERS)
 	var grid: Array = mountain.get("grid", [])
 	var font: Font = ThemeDB.fallback_font
+
+	# 0. Painted starry night sky, jagged mountain peaks, and wooden mine lift headframe
+	_draw_surface_sky(sky_rect, cell_w)
 
 	# 1. Painted geological strata bands with jagged polygon rock boundaries
 	_draw_strata_washes(inner, cell_h)
@@ -267,20 +271,66 @@ func _draw() -> void:
 	# 5. Non-blocking floating callouts over the mountain
 	_draw_callouts(inner, cell_w, cell_h, font)
 
-	# 6. Ornate brass frame + header strip
+	# 6. Ornate brass frame + sky mountain title (kept clear of top-left engine label)
 	var frame_rect := Rect2(pad, pad, maxf(10.0, size.x - pad * 2.0), maxf(10.0, size.y - pad * 2.0))
-	draw_rect(Rect2(pad, pad, frame_rect.size.x, header_h), Color(0.10, 0.09, 0.14, 0.92), true)
-	draw_line(Vector2(pad, pad + header_h), Vector2(frame_rect.end.x, pad + header_h), DeepPalette.GOLD_BRASS * Color(1, 1, 1, 0.45), 1.0)
-	draw_rect(frame_rect, DeepPalette.GOLD_BRASS * Color(1, 1, 1, 0.60), false, 1.5)
+	draw_line(Vector2(pad, pad + sky_h), Vector2(frame_rect.end.x, pad + sky_h), DeepPalette.GOLD_BRASS * Color(1, 1, 1, 0.55), 1.5)
+	draw_rect(frame_rect, DeepPalette.GOLD_BRASS * Color(1, 1, 1, 0.72), false, 2.0)
 	_draw_corner_rivets(frame_rect)
 
-	var header: String = "%s  •  %s  •  Seam: %s %s" % [
+	var header: String = "%s  |  %s  |  Seam: %s" % [
 		String(mountain.get("mountain_name", "")),
 		String(mountain.get("trait", {}).get("name", "")),
-		CardDefs.SEAM_SYMBOL.get(active_seam, ""),
 		CardDefs.SEAM_LABEL.get(active_seam, ""),
 	]
-	draw_string(font, Vector2(pad + 6.0, pad + 12.0), header, HORIZONTAL_ALIGNMENT_LEFT, int(frame_rect.size.x - 12.0), 11, DeepPalette.INK_WARM)
+	draw_string(font, Vector2(pad + 8.0, pad + sky_h - 6.0), header, HORIZONTAL_ALIGNMENT_RIGHT, int(frame_rect.size.x - 16.0), 11, DeepPalette.INK_WARM)
+
+
+func _draw_surface_sky(sky: Rect2, cell_w: float) -> void:
+	# Dusk indigo sky gradient band
+	draw_rect(sky, Color("#172038"), true)
+	draw_rect(Rect2(sky.position.x, sky.position.y + sky.size.y * 0.45, sky.size.x, sky.size.y * 0.55), Color("#222b44"), true)
+
+	# Distant stars
+	for sx in [0.18, 0.34, 0.52, 0.71, 0.86, 0.93]:
+		var sy: float = 0.22 + fmod(sx * 7.3, 0.28)
+		draw_circle(Vector2(sky.position.x + sky.size.x * sx, sky.position.y + sky.size.y * sy), 1.3, Color("#f1e8d5", 0.75))
+
+	# Painted distant mountain silhouette + snow caps
+	var peaks := PackedVector2Array([
+		Vector2(sky.position.x, sky.end.y),
+		Vector2(sky.position.x + sky.size.x * 0.14, sky.position.y + sky.size.y * 0.25),
+		Vector2(sky.position.x + sky.size.x * 0.30, sky.position.y + sky.size.y * 0.58),
+		Vector2(sky.position.x + sky.size.x * 0.48, sky.position.y + sky.size.y * 0.14),
+		Vector2(sky.position.x + sky.size.x * 0.66, sky.position.y + sky.size.y * 0.52),
+		Vector2(sky.position.x + sky.size.x * 0.82, sky.position.y + sky.size.y * 0.22),
+		Vector2(sky.end.x, sky.end.y),
+	])
+	draw_colored_polygon(peaks, Color("#2c293c"))
+
+	# Snow rim on central peak
+	var snow := PackedVector2Array([
+		Vector2(sky.position.x + sky.size.x * 0.48, sky.position.y + sky.size.y * 0.14),
+		Vector2(sky.position.x + sky.size.x * 0.43, sky.position.y + sky.size.y * 0.30),
+		Vector2(sky.position.x + sky.size.x * 0.48, sky.position.y + sky.size.y * 0.26),
+		Vector2(sky.position.x + sky.size.x * 0.53, sky.position.y + sky.size.y * 0.32),
+	])
+	draw_colored_polygon(snow, Color("#d8dce6", 0.55))
+
+	# Wooden Mine Lift Headframe & brass pulley wheel over center shaft (cols 3..4)
+	var hx: float = sky.position.x + cell_w * 4.0
+	var base_y: float = sky.end.y
+	var top_y: float = sky.position.y + sky.size.y * 0.22
+	var timber: Color = DeepPalette.OAK_BROWN.lightened(0.28)
+	draw_line(Vector2(hx - 14.0, base_y), Vector2(hx - 4.0, top_y), timber, 3.0)
+	draw_line(Vector2(hx + 14.0, base_y), Vector2(hx + 4.0, top_y), timber, 3.0)
+	draw_line(Vector2(hx - 10.0, top_y + 2.0), Vector2(hx + 10.0, top_y + 2.0), timber, 2.5)
+	# Spinning pulley wheel
+	var wheel_c := Vector2(hx, top_y + 4.0)
+	draw_arc(wheel_c, 6.0, 0.0, TAU, 14, DeepPalette.GOLD_BRASS, 1.8)
+	var spin: float = 0.0 if reduced_motion else anim_time * 1.4
+	draw_line(wheel_c + Vector2(cos(spin), sin(spin)) * 5.0, wheel_c - Vector2(cos(spin), sin(spin)) * 5.0, DeepPalette.GOLD_BRASS, 1.2)
+	# Lift cable dropping into the mine
+	draw_line(wheel_c, Vector2(hx, base_y), DeepPalette.INK_WARM * Color(1, 1, 1, 0.65), 1.2)
 
 
 func _draw_strata_washes(inner: Rect2, cell_h: float) -> void:
