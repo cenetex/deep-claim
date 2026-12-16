@@ -92,12 +92,14 @@ def verify_shader_uniforms() -> None:
 
 def verify_taste_and_ux_commandments() -> None:
     main_table = read_text("scripts/ui/main_table.gd")
+    diorama = read_text("scripts/ui/mountain_diorama.gd")
+    card_view = read_text("scripts/ui/card_view.gd")
     rules = read_text("scripts/core/rules_kernel.gd")
     sfx = read_text("scripts/audio/dwarf_sfx.gd")
 
-    # 1. Zero free-text chat widgets (COMMANDMENTS #40)
-    for bad_widget in ["LineEdit", "TextEdit", "CodeEdit"]:
-        check(bad_widget not in main_table, f"Forbidden free-text input {bad_widget} found in main_table.gd")
+    # 1. Zero free-text chat widgets, zero scrollboxes, zero popups (COMMANDMENTS #11, #16, #40)
+    for bad_widget in ["LineEdit", "TextEdit", "CodeEdit", "ScrollContainer", "PopupPanel", "AcceptDialog", "ConfirmationDialog"]:
+        check(bad_widget not in main_table, f"Forbidden UI widget {bad_widget} found in main_table.gd")
 
     # 2. Persisted reduced_motion setting (UX_GUIDE §5.5)
     check("user://settings.cfg" in main_table and "reduced_motion" in main_table, "reduced_motion must be persisted")
@@ -106,13 +108,23 @@ def verify_taste_and_ux_commandments() -> None:
     check("Vector2(0, 44)" in main_table, "Action buttons must enforce min 44px tap height")
     check("for i in range(4):" in main_table, "Action bar must be capped at 4 buttons")
 
-    # 4. Silent until first player gesture (COMMANDMENTS #39)
+    # 4. Silent until first player gesture + pot_double brass fanfare (COMMANDMENTS #39)
     check("unlocked: bool = false" in sfx and "unlock_on_gesture" in sfx, "Audio must start silent until player gesture")
+    check('"pot_double"' in sfx, "DwarfSfx must include pot_double fanfare cue")
 
-    # 5. Zero banned AI-slop phrases in Chronicle/UI strings
-    combined = (main_table + "\n" + rules).lower()
-    for phrase in ["as if", "seems to", "meant for"]:
-        check(phrase not in combined, f"Banned slop phrase '{phrase}' found in code")
+    # 5. Polish & optimization invariants
+    check("get_trick_summary" in rules, "RulesKernel must expose get_trick_summary()")
+    check("spawn_callout" in diorama, "MountainDiorama must support floating callouts")
+    check("set_fan_tilt" in card_view, "CardView must support fanned angle tilt")
+    check("LANDSCAPE_ASPECT" in main_table, "MainTable must support responsive portrait/landscape layout")
+    draw_block = diorama.split("func _draw() -> void:", 1)[-1]
+    check("DeepRng.new" not in draw_block, "MountainDiorama._draw() must not instantiate RNG per frame")
+
+    # 6. Zero banned AI-slop phrases in any GDScript UI/game copy
+    for gd in sorted((ROOT / "scripts").rglob("*.gd")):
+        txt = gd.read_text(encoding="utf-8").lower()
+        for phrase in ["as if", "seems to", "meant for"]:
+            check(phrase not in txt, f"Banned slop phrase '{phrase}' found in {gd.relative_to(ROOT)}")
 
 
 def verify_lua_lobby_contract() -> None:

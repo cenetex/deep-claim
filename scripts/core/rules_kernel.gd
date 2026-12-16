@@ -63,6 +63,7 @@ var assay_results: Array[Dictionary] = []
 var clans: Array[Dictionary] = []
 var chronicle: Array[String] = []
 var action_log: Array[Dictionary] = []
+var pending_callouts: Array[Dictionary] = []
 var last_math_note: String = ""
 var match_winner_seat: int = -1
 
@@ -74,6 +75,7 @@ func start_match(match_seed: int, human_seats: Array[int] = [0]) -> void:
 	clans.clear()
 	chronicle.clear()
 	action_log.clear()
+	pending_callouts.clear()
 	match_winner_seat = -1
 
 	for seat in range(MAX_SEATS):
@@ -179,6 +181,76 @@ func compute_slag(seat: int) -> int:
 	for card in clans[seat]["hand"]:
 		total += int(card.get("slag", 1))
 	return total
+
+
+func get_dwarf_mood(seat: int) -> String:
+	var dwarves: Array = mountain.get("dwarves", [])
+	if seat >= 0 and seat < dwarves.size():
+		return String(dwarves[seat].get("mood", "keen"))
+	return "keen"
+
+
+func pop_callouts() -> Array[Dictionary]:
+	var out: Array[Dictionary] = pending_callouts.duplicate(true)
+	pending_callouts.clear()
+	return out
+
+
+func get_trick_summary() -> Array[Dictionary]:
+	## Clean UI-ready projection of current_trick with exact power and winning badge.
+	var out: Array[Dictionary] = []
+	if current_trick.is_empty():
+		return out
+
+	var best_idx: int = 0
+	var best_pwr: int = int(current_trick[0].get("power", 0))
+	for i in range(1, current_trick.size()):
+		var p: int = int(current_trick[i].get("power", 0))
+		if p > best_pwr:
+			best_pwr = p
+			best_idx = i
+
+	var dwarves: Array = mountain.get("dwarves", [])
+	for i in range(current_trick.size()):
+		var entry: Dictionary = current_trick[i]
+		var s: int = int(entry.get("seat", 0))
+		var cards: Array = entry.get("cards", [])
+		var pwr: int = int(entry.get("power", 0))
+		var is_blast: bool = bool(entry.get("is_blast", false))
+		var tipsy_bonus: int = int(entry.get("tipsy_bonus", 0))
+		var dwarf_name: String = String(entry.get("dwarf", ""))
+		if dwarf_name == "" and s >= 0 and s < dwarves.size():
+			dwarf_name = String(dwarves[s].get("name", clans[s]["clan"]))
+
+		var card_label: String = "Dig"
+		var sym: String = "◈"
+		if is_blast:
+			card_label = "ROCKET" if cards.size() == 2 else "BLAST x4"
+			sym = "▲"
+		elif cards.size() > 0:
+			var c: Dictionary = cards[0]
+			sym = String(c.get("symbol", "◈"))
+			if CardDefs.is_right_bower(c, active_seam):
+				card_label = "★RIGHT"
+			elif CardDefs.is_left_bower(c, active_seam):
+				card_label = "★LEFT"
+			else:
+				card_label = String(c.get("name", c.get("short", "Card")))
+
+		var suffix: String = " (+2)" if tipsy_bonus > 0 else ""
+		out.append({
+			"seat": s,
+			"clan": String(clans[s]["clan"]) if s >= 0 and s < clans.size() else "",
+			"dwarf": dwarf_name,
+			"card_name": card_label,
+			"symbol": sym,
+			"power": pwr,
+			"is_blast": is_blast,
+			"is_winning": (i == best_idx),
+			"tipsy_bonus": tipsy_bonus,
+			"summary": "%s: %s %d%s" % [dwarf_name, card_label, pwr, suffix],
+		})
+	return out
 
 
 func can_sound_horn(seat: int) -> bool:
@@ -405,6 +477,7 @@ func _handle_bid(seat: int, action_type: String, payload: Dictionary) -> Diction
 		return {"ok": false, "reason": "Wait for your turn to bid"}
 
 	var clan_name: String = clans[seat]["clan"]
+	var bid_events: Array[String] = []
 	if action_type == "bid_pass":
 		clans[seat]["passed_bid"] = true
 		_log_chronicle("%s passed on the Foreman lantern." % clan_name)
@@ -417,7 +490,8 @@ func _handle_bid(seat: int, action_type: String, payload: Dictionary) -> Diction
 		highest_bidder = seat
 		delve_alone = alone
 		if alone:
-			_double_pot("Delve Alone")
+			if _double_pot("Delve Alone"):
+				bid_events.append("pot_double")
 			_log_chronicle("%s slammed DELVE ALONE for %d turns! Pot doubled to %dg (x%d)." % [
 				clan_name, bid_val, pot_gold, pot_multiplier
 			])
@@ -447,10 +521,12 @@ func _handle_bid(seat: int, action_type: String, payload: Dictionary) -> Diction
 		last_turn_winner = foreman_seat
 		active_seat = foreman_seat
 		phase = PHASE_SEAM
-		return {"ok": true, "reason": "", "events": ["auction_won"]}
+		bid_events.append("auction_won")
+		return {"ok": true, "reason": "", "events": bid_events}
 
 	active_seat = (active_seat + 1) % MAX_SEATS
-	return {"ok": true, "reason": "", "events": ["bid"]}
+	bid_events.append("bid")
+	return {"ok": true, "reason": "", "events": bid_events}
 
 
 func _handle_seam(seat: int, action_type: String, payload: Dictionary) -> Dictionary:
@@ -591,17 +667,28 @@ func _handle_dig(seat: int, action_type: String, payload: Dictionary) -> Diction
 			if idx >= 0:
 				bomb_cards.append(clan["hand"][idx])
 				clan["hand"].remove_at(idx)
-		_double_pot(bomb["label"])
+		var doubled: bool = _double_pot(bomb["label"])
 		var dig_ev: Dictionary = MountainGen.dig_step(mountain, seat, bomb_cards[0], true)
 		clan["ore_bonus"] = int(clan["ore_bonus"]) + int(dig_ev["bonus_gold"])
 		var pwr: int = 40 if bomb["kind"] == "rocket" else 32
-		current_trick.append({"seat": seat, "cards": bomb_cards, "power": pwr, "is_blast": true})
+		current_trick.append({
+			"seat": seat,
+			"dwarf": String(dig_ev["dwarf"]),
+			"cards": bomb_cards,
+			"power": pwr,
+			"is_blast": true,
+			"tipsy_bonus": 0,
+		})
+		_queue_dig_callouts(dig_ev, 0)
 		_log_chronicle("%s detonated %s! Pot doubled to %dg (x%d). %d pillars left." % [
 			clan["clan"], bomb["label"], pot_gold, pot_multiplier, int(mountain["pillars"])
 		])
 		# Refill 1 deep card so player stays active
 		_draw_one(seat)
-		return _advance_after_play(seat, bomb_cards[0])
+		var adv: Dictionary = _advance_after_play(seat, bomb_cards[0])
+		if doubled and adv.has("events"):
+			adv["events"].append("pot_double")
+		return adv
 
 	# 6. Normal Dig Card Play
 	if action_type == "play_card":
@@ -619,22 +706,53 @@ func _handle_dig(seat: int, action_type: String, payload: Dictionary) -> Diction
 
 		var pwr: int = CardDefs.card_power(card, active_seam, boost_rank)
 		# Off-seam non-trump penalty unless following lead seam or active seam
+		var off_seam_penalty: int = 0
 		if current_trick.size() > 0 and eff_seam != trick_lead_seam and eff_seam != active_seam and not card.get("is_rocket", false):
-			pwr = maxi(1, pwr - 4)
+			var clamped_pwr: int = maxi(1, pwr - 4)
+			off_seam_penalty = pwr - clamped_pwr
+			pwr = clamped_pwr
+
+		# Dwarf Fortress-lite mood mechanic: tipsy grants +2 dig power on next dig card (consumed on play!)
+		var tipsy_bonus: int = 2 if get_dwarf_mood(seat) == "tipsy" else 0
+		if tipsy_bonus > 0:
+			pwr += tipsy_bonus
 
 		var dig_ev: Dictionary = MountainGen.dig_step(mountain, seat, card, false)
 		clan["ore_bonus"] = int(clan["ore_bonus"]) + int(dig_ev["bonus_gold"])
 
-		# Pillar wear on regular deep digs (every 2nd play cracks 1 pillar unless shored)
-		if int(card["rank"]) != 3 and (current_trick.size() % 2 == 1):
+		# Pillar wear on regular deep digs (every 2nd play cracks 1 pillar unless shored or magma quenched)
+		var quenched: bool = bool(dig_ev.get("quenched_magma", false))
+		if int(card["rank"]) != 3 and not quenched and (current_trick.size() % 2 == 1):
 			mountain["pillars"] = maxi(0, int(mountain["pillars"]) - 1)
 
-		current_trick.append({"seat": seat, "cards": [card], "power": pwr, "is_blast": false})
-		var beat: String = "%s sent %s with %s (pwr %d)." % [clan["clan"], dig_ev["dwarf"], card["name"], pwr]
-		if int(dig_ev["flooded_row"]) >= 0:
+		current_trick.append({
+			"seat": seat,
+			"dwarf": String(dig_ev["dwarf"]),
+			"cards": [card],
+			"power": pwr,
+			"is_blast": false,
+			"tipsy_bonus": tipsy_bonus,
+		})
+		_queue_dig_callouts(dig_ev, tipsy_bonus)
+
+		var tipsy_tag: String = " [tipsy +2]" if tipsy_bonus > 0 else ""
+		var beat: String = "%s sent %s with %s (pwr %d%s)." % [clan["clan"], dig_ev["dwarf"], card["name"], pwr, tipsy_tag]
+		if quenched:
+			beat = "%s quenched magma into Obsidian Glass (+15g, 0 pillar loss)!" % dig_ev["dwarf"]
+			last_math_note = "Soaked quench: Magma -> Obsidian Glass (+15g, 0 pillar loss)%s" % tipsy_tag
+		elif int(dig_ev["flooded_row"]) >= 0:
 			beat = "%s breached water on Layer %d; tunnels flooded." % [dig_ev["dwarf"], int(dig_ev["flooded_row"]) + 1]
+			last_math_note = "Water breach: Layer %d flooded, -1 pillar%s" % [int(dig_ev["flooded_row"]) + 1, tipsy_tag]
+		elif int(dig_ev["pillar_delta"]) > 0:
+			beat += " Shored +1 pillar."
+			last_math_note = "Brace: +1 pillar (now %d/%d)%s" % [int(mountain["pillars"]), int(mountain["max_pillars"]), tipsy_tag]
 		elif int(dig_ev["bonus_gold"]) > 0:
 			beat += " Found +%dg ore." % int(dig_ev["bonus_gold"])
+			if tipsy_bonus > 0:
+				last_math_note = "Dig: %s pwr %d (tipsy +2 consumed, +%dg ore)" % [card["name"], pwr, int(dig_ev["bonus_gold"])]
+		elif tipsy_bonus > 0:
+			var pen_note: String = " (-%d off-seam)" % off_seam_penalty if off_seam_penalty > 0 else ""
+			last_math_note = "Dig: %s pwr %d (tipsy +2 consumed%s)" % [card["name"], pwr, pen_note]
 		_log_chronicle(beat)
 
 		# Put card onto Tailings Belt and check for Mahjong SNATCH interrupts!
@@ -710,6 +828,7 @@ func _handle_snatch(seat: int, action_type: String) -> Dictionary:
 
 		var rail_kind: String = "kong" if need == 3 else "pong"
 		clan["rails"].append({"kind": rail_kind, "cards": taken})
+		var kong_doubled: bool = false
 
 		if rail_kind == "kong":
 			# Instant Motherlode Kong Royalty: 10g from each active rival + bonus draw + 2x Pot!
@@ -720,7 +839,7 @@ func _handle_snatch(seat: int, action_type: String) -> Dictionary:
 					clans[other]["gold"] = int(clans[other]["gold"]) - pay
 					royalty_total += pay
 			clan["gold"] = int(clan["gold"]) + royalty_total
-			_double_pot("Motherlode Kong")
+			kong_doubled = _double_pot("Motherlode Kong")
 			_draw_one(seat)
 			_log_chronicle("%s shouted SNATCH KONG on %s! Collected %dg royalty and doubled Pot to x%d." % [
 				clan["clan"], last_dumped_tile["name"], royalty_total, pot_multiplier
@@ -732,7 +851,10 @@ func _handle_snatch(seat: int, action_type: String) -> Dictionary:
 
 		snatch_queue.clear()
 		phase = PHASE_DIG
-		return _continue_trick_or_next_turn()
+		var cont: Dictionary = _continue_trick_or_next_turn()
+		if kong_doubled and cont.has("events"):
+			cont["events"].append("pot_double")
+		return cont
 
 	return {"ok": false, "reason": "Unknown snatch action"}
 
@@ -820,6 +942,7 @@ func _resolve_horn_knock(knocker: int) -> Dictionary:
 			clans[knocker]["clan"], knocker_slag, clans[undercut_seat]["clan"], best_rival_slag, steal
 		])
 		last_math_note = "Undercut: Slag %d <= %d -> %s claimed %dg" % [best_rival_slag, knocker_slag, clans[undercut_seat]["clan"], steal]
+		_queue_callout("CLAIM-JUMP! +%dg" % steal, Vector2(3.5, 1.5), "danger")
 	else:
 		var payout: int = mini(pot_gold, raw_share) + trait_bonus
 		pot_gold = maxi(0, pot_gold - mini(pot_gold, raw_share))
@@ -831,6 +954,7 @@ func _resolve_horn_knock(knocker: int) -> Dictionary:
 			clans[knocker]["clan"], knocker_slag, payout
 		])
 		last_math_note = "Horn Escape #%d: Slag %d <= %d -> +%dg" % [escaped_count + 1, knocker_slag, KNOCK_SLAG_LIMIT, payout]
+		_queue_callout("HORN! +%dg" % payout, Vector2(3.5, 1.5), "gold")
 
 	# Advance to next active underground clan (Sichuan Bloody End)
 	var remaining: Array[int] = _active_underground_seats()
@@ -927,13 +1051,21 @@ func _handle_assay_step(action_type: String) -> Dictionary:
 			"mult": mult,
 		})
 		assay_reveal_index += 1
+		if bool(tile["is_trap"]):
+			_queue_callout("GAS TRAP %dg!" % delta, Vector2(3.5, 4.0), "danger")
+			return {"ok": true, "reason": "", "events": ["assay_trap"]}
+		_queue_callout("VAULT +%dg" % delta, Vector2(3.5, 4.0), "gold")
 		return {"ok": true, "reason": "", "events": ["assay_flip"]}
 
-	_finalize_expedition_payouts()
-	return {"ok": true, "reason": "", "events": ["expedition_settled"]}
+	var swept_double: bool = _finalize_expedition_payouts()
+	var settle_events: Array[String] = ["expedition_settled"]
+	if swept_double:
+		settle_events.append("pot_double")
+	return {"ok": true, "reason": "", "events": settle_events}
 
 
-func _finalize_expedition_payouts() -> void:
+func _finalize_expedition_payouts() -> bool:
+	var doubled_pot: bool = false
 	# 1. Vault Break payout to Turn-5 winner (Tractor / Sheng Ji)
 	var vault_sum: int = 0
 	var vault_has_relic: bool = false
@@ -960,7 +1092,7 @@ func _finalize_expedition_payouts() -> void:
 	var scaled_pot: int = pot_gold * pot_multiplier
 	if foreman_made_it:
 		if not rivals_melded:
-			_double_pot("Clean Sweep")
+			doubled_pot = _double_pot("Clean Sweep")
 			scaled_pot = pot_gold * pot_multiplier
 		var payout: int = maxi(20, scaled_pot)
 		foreman["gold"] = int(foreman["gold"]) + payout
@@ -979,6 +1111,7 @@ func _finalize_expedition_payouts() -> void:
 			if s != foreman_seat:
 				clans[s]["gold"] = int(clans[s]["gold"]) + split
 				clans[s]["pot_claimed"] = int(clans[s]["pot_claimed"]) + split
+		_queue_callout("EUCHRED!", Vector2(3.5, 2.2), "danger")
 		_log_chronicle("EUCHRED! %s only won %d/%d turns. Rivals split %dg (%dg each)!" % [
 			foreman["clan"], int(foreman["tricks_won"]), foreman_bid, euchre_pot, split
 		])
@@ -1013,6 +1146,7 @@ func _finalize_expedition_payouts() -> void:
 		])
 	else:
 		phase = PHASE_SUMMARY
+	return doubled_pot
 
 
 func _handle_next_expedition(action_type: String) -> Dictionary:
@@ -1033,11 +1167,47 @@ func state_hash() -> int:
 		parts.append("%d:%d:%d:%d" % [
 			int(c["gold"]), c["hand"].size(), c["rails"].size(), int(c["tricks_won"])
 		])
+	for d in mountain.get("dwarves", []):
+		parts.append("%d,%d:%s" % [int(d["x"]), int(d["y"]), String(d.get("mood", "keen"))])
 	return DeepRng.hash_string("|".join(parts))
 
 
-func _double_pot(_reason: String) -> void:
+func _double_pot(_reason: String) -> bool:
+	var prev: int = pot_multiplier
 	pot_multiplier = mini(MAX_MULTIPLIER, pot_multiplier * 2)
+	if pot_multiplier > prev:
+		_queue_callout("POT x%d!" % pot_multiplier, Vector2(3.5, 0.8), "gold")
+		return true
+	return false
+
+
+func _queue_callout(text: String, grid_pos: Vector2, color_key: String) -> void:
+	pending_callouts.append({
+		"text": text,
+		"pos": grid_pos,
+		"color_key": color_key,
+	})
+	if pending_callouts.size() > 10:
+		pending_callouts.pop_front()
+
+
+func _queue_dig_callouts(dig_ev: Dictionary, tipsy_bonus: int) -> void:
+	var gx: float = float(dig_ev.get("x", 3))
+	var gy: float = float(dig_ev.get("y", 1))
+	var pos := Vector2(gx, gy)
+	if bool(dig_ev.get("quenched_magma", false)):
+		_queue_callout("+15g OBSIDIAN!", pos, "teal")
+	elif int(dig_ev.get("flooded_row", -1)) >= 0:
+		_queue_callout("FLOOD!", pos, "teal")
+	elif int(dig_ev.get("pillar_delta", 0)) > 0:
+		_queue_callout("PILLAR +1", pos, "teal")
+	elif int(dig_ev.get("bonus_gold", 0)) > 0:
+		var lbl: String = "+%dg ORE" % int(dig_ev["bonus_gold"])
+		if String(dig_ev.get("mood", "")) == "tipsy":
+			lbl = "+%dg TIPSY!" % int(dig_ev["bonus_gold"])
+		_queue_callout(lbl, pos, "gold")
+	if tipsy_bonus > 0:
+		_queue_callout("TIPSY +2", pos + Vector2(0.0, -0.35), "violet")
 
 
 func _draw_one(seat: int) -> void:
