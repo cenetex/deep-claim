@@ -101,7 +101,7 @@ func _test_dash_smash_and_counter_window() -> void:
 
 func _test_bomb_doubles_pot() -> void:
 	var sim := ArenaSim.new()
-	sim.start_match(202, [0])
+	sim.start_match(202, [0, 1, 2, 3])
 	sim.dwarves[0]["x"] = 4.5
 	sim.dwarves[0]["y"] = 4.5
 	var m_before: int = sim.pot_multiplier
