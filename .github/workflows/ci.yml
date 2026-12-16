@@ -1,0 +1,100 @@
+name: CI and Web Export
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Verify project structure and contracts
+        run: python3 tests/verify_project.py
+
+      - name: Verify Blazium Scripted Lobby offline
+        run: |
+          sudo apt-get update -qq || true
+          sudo apt-get install -y lua5.4
+          lua5.4 blazium/check-lobby.lua
+
+      - name: Setup Blazium Engine
+        uses: blazium-games/setup-blazium-engine@v0.3.0
+        with:
+          version: latest-release
+          download_template: true
+
+      - name: Import project and build script class cache
+        run: |
+          Blazium --version
+          Blazium --headless --path . --import
+
+      - name: Run headless kernel tests
+        run: Blazium --headless --path . -s res://tests/test_kernel.gd
+
+      - name: Export Web build
+        run: |
+          TPL_DIR="$(find "${BLAZIUM_TEMPLATE}" -mindepth 1 -maxdepth 3 -type f -name 'web_nothreads_release.zip' -printf '%h\n' | head -n 1)"
+          echo "Using Blazium Web templates in: ${TPL_DIR}"
+          test -f "${TPL_DIR}/web_nothreads_release.zip"
+          sed -i \
+            -e "s|^custom_template/release=.*|custom_template/release=\"${TPL_DIR}/web_nothreads_release.zip\"|" \
+            -e "s|^custom_template/debug=.*|custom_template/debug=\"${TPL_DIR}/web_nothreads_debug.zip\"|" \
+            export_presets.cfg
+          mkdir -p dist/blazium/web
+          Blazium --headless --path . --export-release "Web" dist/blazium/web/index.html
+          node blazium/gen-addfiles.mjs --dir dist/blazium/web --version "0.0.0-ci.${GITHUB_RUN_NUMBER}"
+          ls -la dist/blazium/web
+
+      - name: Upload Web build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deep-claim-web
+          path: dist/blazium/web
+          retention-days: 14
+
+      - name: Prepare GitHub Pages bundle
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          rm -rf dist/pages
+          cp -r dist/blazium/web dist/pages
+          rm -f dist/pages/addfiles.yml
+          touch dist/pages/.nojekyll
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/pages
+
+  deploy-pages:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: verify-and-export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

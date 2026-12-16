@@ -1,0 +1,15 @@
+version: v1
+spec: addfiles
+asset:
+  title: "Deep Claim 0.1.0"
+  type: game
+  description: "Procedural dwarf mining simulator with competitive pot, bid, and claim mechanics for 1 to 4 players."
+  version: 0.1.0
+  os: web
+  arch: wasm32
+  channel: stable
+  web_engine: web
+  web_version: "1"
+  web_variant: custom
+  files:
+    - file: index.html
