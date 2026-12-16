@@ -13,6 +13,10 @@ on:
         description: "Publish only the Scripted lobby pack without uploading the Web build"
         type: boolean
         default: false
+      inspect_only:
+        description: "Read-only check: inspect game info, uploaded builds, and lobby status"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,7 +24,29 @@ permissions:
 concurrency: blazium
 
 jobs:
+  inspect:
+    if: github.event_name == 'workflow_dispatch' && inputs.inspect_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Inspect game info, builds, and lobby status
+        env:
+          BLAZIUM_ACCESS_TOKEN: ${{ secrets.BLAZIUM_ACCESS_TOKEN }}
+          BLAZIUM_SECRET_KEY: ${{ secrets.BLAZIUM_SECRET_KEY }}
+        run: |
+          echo "=== chauffeur info ==="
+          npx --yes @blazium-games/cli@0.1.38 info --json
+          echo "=== chauffeur builds list ==="
+          npx --yes @blazium-games/cli@0.1.38 builds list --json
+          echo "=== chauffeur lobby status ==="
+          npx --yes @blazium-games/cli@0.1.38 lobby status --json
+
   publish:
+    if: github.event_name == 'push' || !inputs.inspect_only
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -89,12 +115,17 @@ jobs:
         env:
           BLAZIUM_ACCESS_TOKEN: ${{ secrets.BLAZIUM_ACCESS_TOKEN }}
           BLAZIUM_SECRET_KEY: ${{ secrets.BLAZIUM_SECRET_KEY }}
-        run: npx --yes @blazium-games/cli@0.1.36 addfiles --asset addfiles.yml
+        run: |
+          npx --yes @blazium-games/cli@0.1.38 addfiles --asset addfiles.yml \
+            --os web --arch wasm32 \
+            --web-engine blazium \
+            --web-version "${BLAZIUM_INSTALLED_VERSION}" \
+            --web-variant web_nothreads
 
       - name: Publish Scripted Lobby pack
         env:
           BLAZIUM_ACCESS_TOKEN: ${{ secrets.BLAZIUM_ACCESS_TOKEN }}
           BLAZIUM_SECRET_KEY: ${{ secrets.BLAZIUM_SECRET_KEY }}
         run: |
-          npx --yes @blazium-games/cli@0.1.36 lobby publish --dir blazium/lobby --type scripted
+          npx --yes @blazium-games/cli@0.1.38 lobby publish --dir blazium/lobby --type scripted
           echo "Confirm Scripted mode and pin this browser build in the Blazium owner dashboard." >> "$GITHUB_STEP_SUMMARY"
