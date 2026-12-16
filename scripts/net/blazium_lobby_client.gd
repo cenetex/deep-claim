@@ -28,8 +28,9 @@ func start_offline(seed_val: int) -> void:
 	local_seat = 0
 	match_seed = seed_val
 	seq_seen = 0
-	lobby_status_changed.emit("Offline Solo (3 AI Clans)")
-	match_synced.emit(match_seed, 0, [0])
+	var offline_humans: Array[int] = [0]
+	lobby_status_changed.emit("Solo vs 3 AI Clans")
+	match_synced.emit(match_seed, 0, offline_humans)
 
 
 func connect_blazium_lobby(ticket_url: String = DEFAULT_LOBBY_URL, code: String = "deep-claim-table") -> void:

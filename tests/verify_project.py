@@ -105,8 +105,22 @@ def verify_taste_and_ux_commandments() -> None:
     check("user://settings.cfg" in main_table and "reduced_motion" in main_table, "reduced_motion must be persisted")
 
     # 3. Minimum 44px mobile tap targets & max 4 contextual buttons
-    check("Vector2(0, 44)" in main_table, "Action buttons must enforce min 44px tap height")
+    check("Vector2(0, 44)" in main_table or "Vector2(0, 46)" in main_table, "Action buttons must enforce >=44px tap height")
     check("for i in range(4):" in main_table, "Action bar must be capped at 4 buttons")
+    # 3b. No unsupported emoji/geometric Unicode glyphs (>0x7F) in rendered UI string literals
+    for ui_rel in [
+        "scripts/core/card_defs.gd",
+        "scripts/core/rules_kernel.gd",
+        "scripts/ui/card_view.gd",
+        "scripts/ui/main_table.gd",
+        "scripts/ui/mountain_diorama.gd",
+    ]:
+        ui_txt = read_text(ui_rel)
+        for idx, line in enumerate(ui_txt.splitlines(), 1):
+            code_part = line.split("#", 1)[0]
+            for lit in re.findall(r'"(?:\\.|[^"\\])*"', code_part):
+                bad = [c for c in lit if ord(c) > 127]
+                check(not bad, f"Non-ASCII glyph {bad} in UI string literal {ui_rel}:{idx} (renders as tofu on Web)")
 
     # 4. Silent until first player gesture + pot_double brass fanfare (COMMANDMENTS #39)
     check("unlocked: bool = false" in sfx and "unlock_on_gesture" in sfx, "Audio must start silent until player gesture")

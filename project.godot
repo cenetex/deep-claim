@@ -14,7 +14,7 @@ config/icon="res://icon.svg"
 
 [blazium]
 
-game/game_uid=""
+game/game_uid="d2f73a64-7f60-416c-95b8-a041afae06b8"
 lobby/mode="scripted"
 lobby/max_players=4
 

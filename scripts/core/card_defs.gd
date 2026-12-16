@@ -22,12 +22,13 @@ const SEAM_LABEL: Dictionary = {
 	"crystal": "Crystal",
 }
 
-# Canonical single-glyph symbols (symbols over text clutter)
+# ASCII-safe seam badges (vector icons are drawn in CardView/MountainDiorama;
+# Godot Web fallback font has no emoji/geometric Unicode glyphs).
 const SEAM_SYMBOL: Dictionary = {
-	"gold": "◈",
-	"mithril": "◇",
-	"obsidian": "◆",
-	"crystal": "✦",
+	"gold": "G",
+	"mithril": "M",
+	"obsidian": "O",
+	"crystal": "C",
 }
 
 # Ranks 1..6 per seam + Master Dwarf (rank 7 -> becomes Right/Left Bower when seam is Active!)
@@ -97,10 +98,10 @@ const CAVERN_TRAITS: Array[Dictionary] = [
 ]
 
 const EMOTE_STAMPS: Array[Dictionary] = [
-	{"id": "mug", "glyph": "🍺", "label": "Clink"},
-	{"id": "crack", "glyph": "⚡", "label": "Watch Roof"},
-	{"id": "sweat", "glyph": "💧", "label": "Too Deep"},
-	{"id": "gem", "glyph": "◈", "label": "Rich Vein"},
+	{"id": "mug", "glyph": "ALE", "label": "Clink Mugs"},
+	{"id": "crack", "glyph": "ROOF!", "label": "Watch Roof"},
+	{"id": "sweat", "glyph": "DEEP", "label": "Too Deep"},
+	{"id": "gem", "glyph": "VEIN!", "label": "Rich Vein"},
 ]
 
 
@@ -159,7 +160,7 @@ static func build_deck() -> Array[Dictionary]:
 			"copy": r,
 			"name": "Magma Drill",
 			"short": "Drill",
-			"symbol": "▲",
+			"symbol": "DRL",
 			"tier": 5,
 			"slag": 7,
 			"relic_value": 25,
@@ -179,7 +180,7 @@ static func build_deck() -> Array[Dictionary]:
 			"copy": g,
 			"name": "Gas Pocket",
 			"short": "Gas",
-			"symbol": "☁",
+			"symbol": "GAS",
 			"tier": 5,
 			"slag": 9,
 			"relic_value": -20,
