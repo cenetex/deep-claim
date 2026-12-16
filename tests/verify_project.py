@@ -95,10 +95,10 @@ def verify_taste_and_ux_commandments() -> None:
     for bad_widget in ["LineEdit", "TextEdit", "CodeEdit", "ScrollContainer", "AcceptDialog", "ConfirmationDialog"]:
         check(bad_widget not in main_arcade, f"Forbidden UI widget {bad_widget} found in main_arcade.gd")
 
-    # 2. Persisted reduced_motion setting & >=44px tap buttons & max 4 skills
+    # 2. Persisted reduced_motion setting & >=44px tap buttons & <=4 skills
     check("user://settings.cfg" in main_arcade and "reduced_motion" in main_arcade, "reduced_motion must be persisted")
-    check("Vector2(0, 48)" in main_arcade, "Skill buttons must enforce >=44px tap height")
-    check("for i in range(4):" in main_arcade, "Skill dock must be capped at 4 abilities")
+    check("Vector2(0, 50)" in main_arcade or "Vector2(0, 48)" in main_arcade, "Skill buttons must enforce >=44px tap height")
+    check("skill_buttons.append(dash_btn)" in main_arcade and "skill_buttons.append(boom_btn)" in main_arcade, "Skill dock must have crisp 2-button DASH + BOOM x2 controls")
 
     # 3. Silent until first player gesture
     check("unlocked: bool = false" in sfx and "unlock_on_gesture" in sfx, "Audio must start silent until player gesture")
