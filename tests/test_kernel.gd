@@ -4,6 +4,8 @@ extends SceneTree
 ## Run with: blazium --headless --path . -s res://tests/test_kernel.gd
 
 var failures: Array[String] = []
+var boot_table: MainTable = null
+var boot_frames: int = 0
 
 
 func _initialize() -> void:
@@ -17,15 +19,34 @@ func _initialize() -> void:
 	_test_snatch_and_kong_royalty()
 	_test_horn_knock_and_undercut()
 	_test_bomb_cap_and_chronicle_cleanliness()
-	_test_main_scene_boot_and_controls()
+
+	var packed := load("res://scenes/main.tscn") as PackedScene
+	_assert_true(packed != null, "Failed to load res://scenes/main.tscn")
+	if packed != null:
+		boot_table = packed.instantiate() as MainTable
+		_assert_true(boot_table != null, "Root of main.tscn must be MainTable")
+		if boot_table != null:
+			root.add_child(boot_table)
+
+
+func _process(_delta: float) -> bool:
+	boot_frames += 1
+	if boot_frames < 2:
+		return false
+
+	_verify_booted_main_scene()
+	if boot_table != null:
+		boot_table.free()
+		boot_table = null
 
 	if failures.is_empty():
-		print("ok: all Deep Claim kernel tests passed")
+		print("ok: all Deep Claim kernel and scene boot tests passed")
 		quit(0)
 	else:
 		for f in failures:
 			push_error("FAIL: " + f)
 		quit(1)
+	return true
 
 
 func _assert_true(cond: bool, msg: String) -> void:
@@ -281,7 +302,7 @@ func _test_trick_summary_and_bot_bower_bury_protection() -> void:
 	_assert_true(summary.size() == 2, "Trick summary must match current_trick size")
 	_assert_true(not bool(summary[0]["is_winning"]), "Lower power card should not be marked winning")
 	_assert_true(bool(summary[1]["is_winning"]), "Right Bower entry must be marked winning")
-	_assert_true(String(summary[1]["summary"]).contains("★RIGHT"), "Trick summary must label Right Bower crest")
+	_assert_true(String(summary[1]["summary"]).contains("*RIGHT"), "Trick summary must label Right Bower crest")
 
 
 func _test_snatch_and_kong_royalty() -> void:
@@ -335,22 +356,14 @@ func _test_bomb_cap_and_chronicle_cleanliness() -> void:
 			_assert_true(not lower.contains(b), "Banned slop phrase in chronicle: %s" % line)
 
 
-func _test_main_scene_boot_and_controls() -> void:
-	## Actually instantiate res://scenes/main.tscn so runtime signal/type bugs
-	## (like Array -> Array[int] conversion) can NEVER reach Web export!
-	var packed := load("res://scenes/main.tscn") as PackedScene
-	_assert_true(packed != null, "Failed to load res://scenes/main.tscn")
-	if packed == null:
+func _verify_booted_main_scene() -> void:
+	## Runs after real Godot SceneTree _ready() + deferred layout frames so runtime
+	## signal/type bugs (like Array -> Array[int]) can NEVER reach Web export!
+	if boot_table == null:
 		return
-	var table := packed.instantiate() as MainTable
-	_assert_true(table != null, "Root of main.tscn must be MainTable")
-	if table == null:
-		return
-	root.add_child(table)
-	_assert_true(table.kernel.clans.size() == 4, "MainTable did not initialize 4 clans on _ready()")
-	_assert_true(not table.kernel.mountain.is_empty(), "MainTable did not generate mountain on _ready()")
-	_assert_true(table.hand_tray.get_child_count() == 7, "MainTable should deal 7 visible cards on boot, got %d" % table.hand_tray.get_child_count())
-	_assert_true(table.action_buttons.size() == 4, "MainTable must have 4 action buttons")
-	_assert_true(table.action_buttons[0].visible and table.action_buttons[0].text != "", "First action button must have non-empty label on boot")
-	_assert_true(table.turn_label.text != "", "Turn prompt banner must be populated on boot")
-	table.free()
+	_assert_true(boot_table.kernel.clans.size() == 4, "MainTable did not initialize 4 clans on _ready()")
+	_assert_true(not boot_table.kernel.mountain.is_empty(), "MainTable did not generate mountain on _ready()")
+	_assert_true(boot_table.hand_tray != null and boot_table.hand_tray.get_child_count() == 7, "MainTable should deal 7 visible cards on boot")
+	_assert_true(boot_table.action_buttons.size() == 4, "MainTable must have 4 action buttons")
+	_assert_true(boot_table.action_buttons[0].visible and boot_table.action_buttons[0].text != "", "First action button must have non-empty label on boot")
+	_assert_true(boot_table.turn_label != null and boot_table.turn_label.text != "", "Turn prompt banner must be populated on boot")
