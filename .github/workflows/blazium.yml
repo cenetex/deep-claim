@@ -1,0 +1,88 @@
+name: Blazium Publish
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.1.0). Defaults to 0.1.<run_number>."
+        type: string
+        default: ""
+      publish_lobby_only:
+        description: "Publish only the Scripted lobby pack without uploading the Web build"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: blazium
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Verify project structure and contracts
+        run: python3 tests/verify_project.py
+
+      - name: Verify Blazium Scripted Lobby offline
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y lua5.4
+          lua5.4 blazium/check-lobby.lua
+
+      - name: Setup Blazium Engine
+        uses: blazium-games/setup-blazium-engine@v0.3.0
+        with:
+          version: latest-release
+          download_template: true
+
+      - name: Import project and build script class cache
+        run: |
+          Blazium --version
+          Blazium --headless --path . --import
+
+      - name: Run headless kernel tests
+        run: Blazium --headless --path . -s res://tests/test_kernel.gd
+
+      - name: Export Web build and generate addfiles.yml
+        if: ${{ !inputs.publish_lobby_only }}
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          elif [ -n "${INPUT_VERSION}" ]; then
+            version="${INPUT_VERSION#v}"
+          else
+            version="0.1.${GITHUB_RUN_NUMBER}"
+          fi
+          mkdir -p dist/blazium/web
+          Blazium --headless --path . --export-release "Web" dist/blazium/web/index.html
+          node blazium/gen-addfiles.mjs --dir dist/blazium/web --version "$version"
+          cat dist/blazium/web/addfiles.yml
+
+      - name: Upload Web build to Blazium Games
+        if: ${{ !inputs.publish_lobby_only }}
+        working-directory: dist/blazium/web
+        env:
+          BLAZIUM_ACCESS_TOKEN: ${{ secrets.BLAZIUM_ACCESS_TOKEN }}
+          BLAZIUM_SECRET_KEY: ${{ secrets.BLAZIUM_SECRET_KEY }}
+        run: npx --yes @blazium-games/cli@0.1.36 addfiles --asset addfiles.yml
+
+      - name: Publish Scripted Lobby pack
+        env:
+          BLAZIUM_ACCESS_TOKEN: ${{ secrets.BLAZIUM_ACCESS_TOKEN }}
+          BLAZIUM_SECRET_KEY: ${{ secrets.BLAZIUM_SECRET_KEY }}
+        run: |
+          npx --yes @blazium-games/cli@0.1.36 lobby publish --dir blazium/lobby --type scripted
+          echo "Confirm Scripted mode and pin this browser build in the Blazium owner dashboard." >> "$GITHUB_STEP_SUMMARY"
