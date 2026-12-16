@@ -8,8 +8,8 @@ asset:
   os: web
   arch: wasm32
   channel: stable
-  web_engine: web
-  web_version: "1"
-  web_variant: custom
+  web_engine: blazium
+  web_version: "0.6.927"
+  web_variant: web_nothreads
   files:
-    - file: index.html
+    - file: index.pck

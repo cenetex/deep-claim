@@ -14,9 +14,9 @@ function parseArgs(argv) {
     description:
       "Procedural dwarf mining simulator with competitive pot, bid, and claim mechanics for 1 to 4 players.",
     channel: process.env.BLAZIUM_CHANNEL || "stable",
-    webEngine: process.env.BLAZIUM_WEB_ENGINE || "web",
-    webVersion: process.env.BLAZIUM_WEB_VERSION || "1",
-    webVariant: process.env.BLAZIUM_WEB_VARIANT || "custom",
+    webEngine: process.env.BLAZIUM_WEB_ENGINE || "blazium",
+    webVersion: process.env.BLAZIUM_WEB_VERSION || process.env.BLAZIUM_INSTALLED_VERSION || "0.6.927",
+    webVariant: process.env.BLAZIUM_WEB_VARIANT || "web_nothreads",
     omitDescription: false,
   };
 
@@ -143,7 +143,7 @@ function main() {
     process.exit(1);
   }
 
-  const files = collectFiles(rootDir).sort((a, b) => {
+  let files = collectFiles(rootDir).sort((a, b) => {
     if (a === "index.html") return -1;
     if (b === "index.html") return 1;
     return a.localeCompare(b);
@@ -154,12 +154,26 @@ function main() {
     process.exit(1);
   }
 
-  if (!files.includes("index.html")) {
-    console.error(`FAIL: Export directory ${rootDir} is missing index.html`);
-    process.exit(1);
-  }
+  const isEnginePckPack =
+    (opts.webEngine === "blazium" || opts.webEngine === "godot") &&
+    (opts.webVariant === "web_nothreads" || opts.webVariant === "web_threads");
 
-  sanitizeExportedDocUrls(rootDir, files);
+  if (isEnginePckPack) {
+    // Per docs.blazium.games/docs/web-player.md:
+    // "A Godot or Blazium web_nothreads pack is one .pck."
+    const pckFiles = files.filter((f) => f.endsWith(".pck"));
+    if (pckFiles.length === 0) {
+      console.error(`FAIL: Export directory ${rootDir} is missing a .pck file for ${opts.webEngine}/${opts.webVariant}`);
+      process.exit(1);
+    }
+    files = [pckFiles[0]];
+  } else {
+    if (!files.includes("index.html")) {
+      console.error(`FAIL: Export directory ${rootDir} is missing index.html`);
+      process.exit(1);
+    }
+    sanitizeExportedDocUrls(rootDir, files);
+  }
 
   const lines = [
     "version: v1",

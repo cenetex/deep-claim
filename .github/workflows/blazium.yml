@@ -75,7 +75,12 @@ jobs:
           fi
           mkdir -p dist/blazium/web
           Blazium --headless --path . --export-release "Web" dist/blazium/web/index.html
-          node blazium/gen-addfiles.mjs --dir dist/blazium/web --version "$version"
+          node blazium/gen-addfiles.mjs \
+            --dir dist/blazium/web \
+            --version "$version" \
+            --web-engine blazium \
+            --web-version "${BLAZIUM_INSTALLED_VERSION}" \
+            --web-variant web_nothreads
           cat dist/blazium/web/addfiles.yml
 
       - name: Upload Web build to Blazium Games
