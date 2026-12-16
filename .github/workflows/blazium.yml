@@ -21,7 +21,7 @@ concurrency: blazium
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout repository
@@ -37,7 +37,8 @@ jobs:
 
       - name: Verify Blazium Scripted Lobby offline
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y lua5.4
+          sudo apt-get update -qq || true
+          sudo apt-get install -y lua5.4
           lua5.4 blazium/check-lobby.lua
 
       - name: Setup Blazium Engine
