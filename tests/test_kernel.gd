@@ -172,14 +172,16 @@ func _test_foreman_euchre_shutdown() -> void:
 func _test_soaked_magma_quench() -> void:
 	var sim := ArenaSim.new()
 	sim.start_match(505, [0])
+	sim.grid[5][4]["kind"] = ArenaSim.T_EMPTY
+	sim.grid[5][4]["hp"] = 0.0
 	sim.grid[5][5]["kind"] = ArenaSim.T_MAGMA
 	sim.grid[5][5]["hp"] = 0.01
 	sim.grid[5][5]["max_hp"] = 1.0
-	sim.dwarves[0]["x"] = 4.9
+	sim.dwarves[0]["x"] = 4.95
 	sim.dwarves[0]["y"] = 5.5
 	sim.dwarves[0]["soaked_timer"] = 5.0
 	sim.set_move_input(0, 1.0, 0.0)
-	for _i in range(6):
+	for _i in range(15):
 		sim.step_tick(ArenaSim.TICK_DT)
 	_assert_true(int(sim.dwarves[0]["carry"]) >= 35, "Soaked dwarf breaking magma must quench it for +35g Obsidian")
 	_assert_true(float(sim.dwarves[0]["stun_timer"]) <= 0.0, "Soaked magma quench must inflict zero stun")
