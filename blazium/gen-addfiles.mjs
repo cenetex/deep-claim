@@ -116,6 +116,24 @@ function yamlPath(relPath) {
   return JSON.stringify(relPath);
 }
 
+function sanitizeExportedDocUrls(rootDir, files) {
+  // Blazium's addfiles web validator rejects external http(s):// URLs inside uploaded JS/HTML,
+  // including Godot/Emscripten license headers and FAQ doc links. Keep attribution intact while
+  // removing only the scheme prefix from those non-functional documentation URLs.
+  const docUrlPattern =
+    /https?:\/\/(?=(?:godotengine\.org|developer\.mozilla\.org|emscripten\.org|blazium\.app|github\.com)\b)/g;
+
+  for (const rel of files) {
+    if (!rel.endsWith(".js") && !rel.endsWith(".html")) continue;
+    const fullPath = path.join(rootDir, rel);
+    const before = fs.readFileSync(fullPath, "utf8");
+    const after = before.replace(docUrlPattern, "");
+    if (after !== before) {
+      fs.writeFileSync(fullPath, after, "utf8");
+    }
+  }
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const rootDir = path.resolve(opts.dir);
@@ -140,6 +158,8 @@ function main() {
     console.error(`FAIL: Export directory ${rootDir} is missing index.html`);
     process.exit(1);
   }
+
+  sanitizeExportedDocUrls(rootDir, files);
 
   const lines = [
     "version: v1",
