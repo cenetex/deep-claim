@@ -1,15 +1,10 @@
--- Deep Claim: Blazium Scripted Lobby (up to 4 human clans, vacant seats filled by AI).
+-- Deep Claim: Blazium Scripted Lobby for the 1-4 player Arcade Digging Battler.
 -- Strict privacy: no player ID, peer ID, or free-text string ever enters broadcasts.
--- Follows Blazium Games Scripted Lobby callbacks verified in moth.
 
-local SIZE, PAGE, LIMIT = 4, 128, 4096
+local SIZE, PAGE, LIMIT = 4, 128, 8192
 local CLAN_NAMES = { "Lantern Hold", "Copper Deep", "Basalt Ring", "Cinder Hall" }
 local ALLOWED_TYPES = {
-    bid_pass = true, bid_claim = true, pick_seam = true, bury_vault = true,
-    play_card = true, meld = true, layoff = true, fish_belt = true,
-    sound_horn = true, blast_bomb = true, snatch_pong = true, snatch_kong = true,
-    snatch_skip = true, bet_gold = true, bet_euchre = true, bet_collapse = true,
-    bet_none = true, assay_next = true, next_expedition = true, emote = true,
+    move = true, dash = true, brace = true, blast = true, recall = true, restart = true,
 }
 
 local t0, seed, log, seats, checkAt
@@ -17,6 +12,10 @@ local clock = system.get_time_since_epoch
 
 local function integer(n)
     return type(n) == "number" and n >= 0 and n < 2147483648 and n == math.floor(n)
+end
+
+local function signed_small(n)
+    return type(n) == "number" and n >= -100 and n <= 100 and n == math.floor(n)
 end
 
 local function human_seats()
@@ -77,13 +76,13 @@ function _on_lobby_created(peer, lobby)
 end
 
 function _can_peer_join(peer, lobby)
-    if full() or #log >= 256 or find(peer:get_id()) then return false end
+    if full() or #log >= 512 or find(peer:get_id()) then return false end
     for i = 1, SIZE do if not seats[i] then return true end end
     return false
 end
 
 function _on_peer_joined(peer, lobby)
-    if not join(peer, lobby) then lobby:kick(peer:get_id(), "Table full") end
+    if not join(peer, lobby) then lobby:kick(peer:get_id(), "Arena full") end
 end
 
 function _on_peer_leave(peer, lobby)
@@ -113,32 +112,15 @@ end
 local function sanitize_payload(raw)
     if type(raw) ~= "table" then return {} end
     local out = {}
-    if integer(raw.uid) then out.uid = raw.uid end
-    if integer(raw.bid) and raw.bid <= 4 then out.bid = raw.bid end
-    if type(raw.alone) == "boolean" then out.alone = raw.alone end
-    if integer(raw.belt_index) and raw.belt_index <= 8 then out.belt_index = raw.belt_index end
-    if integer(raw.card_uid) then out.card_uid = raw.card_uid end
-    if integer(raw.target_seat) and raw.target_seat < SIZE then out.target_seat = raw.target_seat end
-    if integer(raw.rail_index) and raw.rail_index <= 16 then out.rail_index = raw.rail_index end
-    if raw.seam == "gold" or raw.seam == "mithril" or raw.seam == "obsidian" or raw.seam == "crystal" then
-        out.seam = raw.seam
-    end
-    if raw.stamp == "mug" or raw.stamp == "crack" or raw.stamp == "sweat" or raw.stamp == "gem" then
-        out.stamp = raw.stamp
-    end
-    if type(raw.uids) == "table" and #raw.uids <= 4 then
-        local clean = {}
-        for k = 1, #raw.uids do
-            if integer(raw.uids[k]) then clean[#clean + 1] = raw.uids[k] end
-        end
-        out.uids = clean
-    end
+    if signed_small(raw.dx) then out.dx = raw.dx end
+    if signed_small(raw.dy) then out.dy = raw.dy end
+    if integer(raw.tick) then out.tick = raw.tick end
     return out
 end
 
 function on_action(peer, lobby, args)
     local i = find(peer:get_id())
-    if not i or full() then return { error = "Table ended", code = "ended" } end
+    if not i or full() then return { error = "Arena ended", code = "ended" } end
     local seat, action, p = seats[i], args.action_id, args.params or {}
     seat.seen = clock()
 

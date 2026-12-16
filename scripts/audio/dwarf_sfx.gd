@@ -50,7 +50,23 @@ func play_cue(cue: String) -> void:
 		"card_play":
 			_spawn_voice(190.0 * jitter, 120.0 * jitter, 0.09, 0.30, "wood")
 		"dig_pick":
-			_spawn_voice(680.0 * jitter, 420.0 * jitter, 0.11, 0.28, "stone")
+			_spawn_voice(640.0 * jitter, 420.0 * jitter, 0.09, 0.24, "stone")
+		"pick_combo":
+			_spawn_voice(780.0 * jitter, 1140.0 * jitter, 0.11, 0.28, "bell")
+		"dash":
+			_spawn_voice(260.0, 560.0, 0.14, 0.28, "wood")
+		"bump":
+			_spawn_voice(180.0, 82.0, 0.18, 0.38, "thump")
+			_spawn_voice(520.0, 340.0, 0.12, 0.24, "stone")
+		"brace":
+			_spawn_voice(240.0, 320.0, 0.12, 0.28, "wood")
+		"fuse":
+			_spawn_voice(920.0, 1280.0, 0.10, 0.20, "stone")
+		"splash":
+			_spawn_voice(380.0, 210.0, 0.16, 0.26, "wood")
+		"vault_open":
+			_spawn_voice(220.0, 330.0, 0.24, 0.32, "brass")
+			_spawn_voice(440.0, 660.0, 0.30, 0.28, "bell")
 		"meld":
 			_spawn_voice(440.0, 554.0, 0.14, 0.26, "bell")
 			_spawn_voice(659.0, 659.0, 0.18, 0.20, "bell")
