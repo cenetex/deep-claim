@@ -64,6 +64,9 @@ func play_cue(cue: String) -> void:
 			_spawn_voice(587.0 * jitter, 880.0 * jitter, 0.20, 0.30, "bell")
 		"assay_trap":
 			_spawn_voice(170.0, 95.0, 0.24, 0.32, "thump")
+		"pot_double":
+			_spawn_voice(293.66, 440.0, 0.22, 0.28, "brass")
+			_spawn_voice(440.0, 587.33, 0.28, 0.26, "brass")
 		"coin":
 			_spawn_voice(980.0 * jitter, 1320.0 * jitter, 0.12, 0.22, "bell")
 

@@ -1,18 +1,19 @@
 class_name MainTable
 extends Control
 
-## Zero-scroll, mobile-first table controller for Deep Claim.
+## Zero-scroll, mobile-first and desktop-responsive table controller for Deep Claim.
 ## Obeys UX_GUIDE & COMMANDMENTS:
 ## - Instant offline solo play (zero login wall).
 ## - Unified tap grammar: tap card to select/deselect, tap contextual action underneath.
 ## - Max 4 action buttons at once; disabled buttons always state why.
 ## - Persisted reduced_motion setting in user://settings.cfg.
-## - Zero free-text chat inputs (4 dwarf stamp emotes only).
-## - Exact chance & payout math shown openly.
+## - Zero free-text chat inputs (4 dwarf stamp emotes only), zero scrollboxes, zero popups.
+## - Exact chance, mood, trick power, and payout math shown openly.
 
 const SETTINGS_PATH := "user://settings.cfg"
 const BOT_STEP_DELAY := 0.55
 const SNATCH_WINDOW_SEC := 2.5
+const LANDSCAPE_ASPECT := 1.15
 
 var kernel := RulesKernel.new()
 var sfx := DwarfSfx.new()
@@ -24,20 +25,39 @@ var reduced_motion: bool = false
 var bot_timer: float = 0.0
 var snatch_timer: float = 0.0
 var status_banner: String = ""
+var current_layout_mode: String = "" # "portrait" | "landscape"
 
-# Layout containers
-var root_box: VBoxContainer
-var pot_label: Label
-var pillar_label: Label
-var lobby_label: Label
+# Responsive layout roots
+var portrait_box: VBoxContainer
+var landscape_split: HBoxContainer
+var left_col: VBoxContainer
+var right_col: VBoxContainer
+
+# Movable logical section containers (reparented cleanly on portrait <-> landscape switch)
+var top_bar: HBoxContainer
 var clan_strip: HBoxContainer
 var diorama: MountainDiorama
-var chronicle_label: Label
-var math_label: Label
-var belt_box: HBoxContainer
+var chronicle_box: VBoxContainer
+var trick_wrap: HBoxContainer
+var snatch_strip: PanelContainer
+var belt_wrap: HBoxContainer
 var hand_tray: Control
 var action_row: HBoxContainer
 var emote_row: HBoxContainer
+
+# Dynamic widgets
+var pot_label: Label
+var pillar_label: Label
+var slag_badge: PanelContainer
+var slag_label: Label
+var lobby_label: Label
+var chronicle_label: Label
+var math_label: Label
+var trick_box: HBoxContainer
+var snatch_label: Label
+var snatch_bar_bg: ColorRect
+var snatch_bar_fill: ColorRect
+var belt_box: HBoxContainer
 var action_buttons: Array[Button] = []
 var current_action_specs: Array[Dictionary] = []
 
@@ -52,6 +72,9 @@ func _ready() -> void:
 	lobby.remote_action_received.connect(_on_remote_action)
 
 	_build_ui()
+	resized.connect(_on_viewport_resized)
+	call_deferred("_on_viewport_resized")
+
 	var daily_seed: int = DeepRng.hash_string(Time.get_date_string_from_system())
 	lobby.start_offline(daily_seed)
 
@@ -84,63 +107,125 @@ func _build_ui() -> void:
 	margin.add_theme_constant_override("margin_bottom", 6)
 	add_child(margin)
 
-	root_box = VBoxContainer.new()
-	root_box.add_theme_constant_override("separation", 5)
-	margin.add_child(root_box)
+	# Portrait vertical root + Landscape 56/44 split root
+	portrait_box = VBoxContainer.new()
+	portrait_box.add_theme_constant_override("separation", 4)
+	portrait_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	portrait_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	margin.add_child(portrait_box)
 
-	# 1. Top instrument bar: Pot, Pillars, Lobby status
-	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 8)
-	root_box.add_child(top_bar)
+	landscape_split = HBoxContainer.new()
+	landscape_split.add_theme_constant_override("separation", 10)
+	landscape_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	landscape_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	landscape_split.visible = false
+	margin.add_child(landscape_split)
 
-	pot_label = _make_label("POT: 100g [x1]", DeepPalette.GOLD_BRASS, 14)
+	left_col = VBoxContainer.new()
+	left_col.add_theme_constant_override("separation", 5)
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_stretch_ratio = 56.0
+	landscape_split.add_child(left_col)
+
+	right_col = VBoxContainer.new()
+	right_col.add_theme_constant_override("separation", 5)
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_stretch_ratio = 44.0
+	landscape_split.add_child(right_col)
+
+	# 1. Top instrument bar: Pot, Pillars, and Slag Risk Meter
+	top_bar = HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 6)
+
+	pot_label = _make_label("POT: 100g [x1]", DeepPalette.GOLD_BRASS, 13)
 	pot_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(pot_label)
 
-	pillar_label = _make_label("PILLARS: 12/12", DeepPalette.TEAL_VEIN, 13)
+	pillar_label = _make_label("PILLARS: 12/12", DeepPalette.TEAL_VEIN, 12)
 	top_bar.add_child(pillar_label)
+
+	slag_badge = _make_pill_panel(DeepPalette.PANEL_SLATE, DeepPalette.TEAL_VEIN)
+	slag_label = _make_label("SLAG 0 • HORN READY", Color("#63c785"), 10)
+	slag_badge.add_child(slag_label)
+	top_bar.add_child(slag_badge)
 
 	# 2. 4-Clan compact scoreboard strip
 	clan_strip = HBoxContainer.new()
 	clan_strip.add_theme_constant_override("separation", 4)
-	root_box.add_child(clan_strip)
 
 	# 3. Live 5-Layer Painted Mountain Cutaway Diorama
 	diorama = MountainDiorama.new()
 	diorama.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	diorama.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	root_box.add_child(diorama)
 
 	# 4. Chronicle beat + transparent chance/payout math line
+	chronicle_box = VBoxContainer.new()
+	chronicle_box.add_theme_constant_override("separation", 2)
 	chronicle_label = _make_label("", DeepPalette.INK_WARM, 12)
 	chronicle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	root_box.add_child(chronicle_label)
+	chronicle_box.add_child(chronicle_label)
 
 	math_label = _make_label("", DeepPalette.INK_MUTED, 11)
 	math_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	root_box.add_child(math_label)
+	chronicle_box.add_child(math_label)
 
-	# 5. Tailings Belt (open discard conveyor for Snatch & 500 Rummy fishing)
-	var belt_wrap := HBoxContainer.new()
-	belt_wrap.add_theme_constant_override("separation", 6)
-	root_box.add_child(belt_wrap)
+	# 5. Live Trick Table Strip (between mountain cutaway and Tailings Belt)
+	trick_wrap = HBoxContainer.new()
+	trick_wrap.add_theme_constant_override("separation", 5)
+	trick_wrap.add_child(_make_label("TRICK:", DeepPalette.GOLD_BRASS, 11))
+	trick_box = HBoxContainer.new()
+	trick_box.add_theme_constant_override("separation", 4)
+	trick_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trick_wrap.add_child(trick_box)
+
+	# 6. Inline 2.5s Snatch Countdown Strip (visible only during player Snatch window)
+	snatch_strip = _make_pill_panel(Color("#241b17"), DeepPalette.GOLD_BRASS)
+	snatch_strip.visible = false
+	var snatch_vbox := VBoxContainer.new()
+	snatch_vbox.add_theme_constant_override("separation", 3)
+	snatch_strip.add_child(snatch_vbox)
+
+	snatch_label = _make_label("SNATCH WINDOW", DeepPalette.GOLD_BRASS, 11)
+	snatch_vbox.add_child(snatch_label)
+
+	snatch_bar_bg = ColorRect.new()
+	snatch_bar_bg.color = Color("#120e15")
+	snatch_bar_bg.custom_minimum_size = Vector2(0, 6)
+	snatch_bar_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	snatch_vbox.add_child(snatch_bar_bg)
+
+	snatch_bar_fill = ColorRect.new()
+	snatch_bar_fill.color = DeepPalette.GOLD_BRASS
+	snatch_bar_fill.anchor_left = 0.0
+	snatch_bar_fill.anchor_top = 0.0
+	snatch_bar_fill.anchor_right = 1.0
+	snatch_bar_fill.anchor_bottom = 1.0
+	snatch_bar_fill.offset_left = 0.0
+	snatch_bar_fill.offset_top = 0.0
+	snatch_bar_fill.offset_right = 0.0
+	snatch_bar_fill.offset_bottom = 0.0
+	snatch_bar_bg.add_child(snatch_bar_fill)
+
+	# 7. Tailings Belt (open discard conveyor for Snatch & 500 Rummy fishing)
+	belt_wrap = HBoxContainer.new()
+	belt_wrap.add_theme_constant_override("separation", 5)
 	belt_wrap.add_child(_make_label("BELT:", DeepPalette.INK_MUTED, 11))
 	belt_box = HBoxContainer.new()
 	belt_box.add_theme_constant_override("separation", 4)
 	belt_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	belt_wrap.add_child(belt_box)
 
-	# 6. Compact overlapping fanned hand tray (fits 7-10 cards cleanly inside 390px with zero scroll)
+	# 8. Compact overlapping fanned hand tray (fits 7-10 cards cleanly with zero scroll)
 	hand_tray = Control.new()
-	hand_tray.custom_minimum_size = Vector2(0, 108)
+	hand_tray.custom_minimum_size = Vector2(0, 110)
 	hand_tray.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hand_tray.resized.connect(_layout_hand_fan)
-	root_box.add_child(hand_tray)
 
-	# 7. Contextual action bar (strict cap: 4 buttons, min 44px tap height)
+	# 9. Contextual action bar (strict cap: 4 buttons, min 44px tap height)
 	action_row = HBoxContainer.new()
 	action_row.add_theme_constant_override("separation", 6)
-	root_box.add_child(action_row)
 	for i in range(4):
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(0, 44)
@@ -150,10 +235,9 @@ func _build_ui() -> void:
 		action_row.add_child(btn)
 		action_buttons.append(btn)
 
-	# 8. Compact footer: Dwarf Stamp Emotes (no free text chat!) + Settings + New Delve
+	# 10. Compact footer: Dwarf Stamp Emotes (no free text chat!) + Settings + New Delve
 	emote_row = HBoxContainer.new()
 	emote_row.add_theme_constant_override("separation", 4)
-	root_box.add_child(emote_row)
 
 	for stamp in CardDefs.EMOTE_STAMPS:
 		var eb := Button.new()
@@ -190,6 +274,60 @@ func _build_ui() -> void:
 	)
 	emote_row.add_child(seed_btn)
 
+	# Mount initial portrait hierarchy
+	_apply_responsive_layout(false)
+
+
+func _on_viewport_resized() -> void:
+	var is_landscape: bool = size.x > size.y * LANDSCAPE_ASPECT
+	_apply_responsive_layout(is_landscape)
+	call_deferred("_layout_hand_fan")
+
+
+func _apply_responsive_layout(is_landscape: bool) -> void:
+	var target_mode: String = "landscape" if is_landscape else "portrait"
+	if target_mode == current_layout_mode:
+		return
+	current_layout_mode = target_mode
+
+	var sections: Array[Control] = [
+		top_bar, clan_strip, diorama, chronicle_box, trick_wrap,
+		snatch_strip, belt_wrap, hand_tray, action_row, emote_row,
+	]
+	for sec in sections:
+		if sec.get_parent() != null:
+			sec.get_parent().remove_child(sec)
+
+	if is_landscape:
+		portrait_box.visible = false
+		landscape_split.visible = true
+		# Left 56%: Mountain Diorama + Chronicle + Math
+		left_col.add_child(diorama)
+		left_col.add_child(chronicle_box)
+		# Right 44%: Pot/Pillars/Slag + Clans + Trick Table + Snatch + Belt + Hand + 4 Actions + Footer
+		right_col.add_child(top_bar)
+		right_col.add_child(clan_strip)
+		right_col.add_child(trick_wrap)
+		right_col.add_child(snatch_strip)
+		right_col.add_child(belt_wrap)
+		right_col.add_child(hand_tray)
+		right_col.add_child(action_row)
+		right_col.add_child(emote_row)
+	else:
+		landscape_split.visible = false
+		portrait_box.visible = true
+		# Zero-scroll vertical portrait stack
+		portrait_box.add_child(top_bar)
+		portrait_box.add_child(clan_strip)
+		portrait_box.add_child(diorama)
+		portrait_box.add_child(chronicle_box)
+		portrait_box.add_child(trick_wrap)
+		portrait_box.add_child(snatch_strip)
+		portrait_box.add_child(belt_wrap)
+		portrait_box.add_child(hand_tray)
+		portrait_box.add_child(action_row)
+		portrait_box.add_child(emote_row)
+
 
 func _make_label(txt: String, col: Color, font_size: int) -> Label:
 	var lbl := Label.new()
@@ -197,6 +335,21 @@ func _make_label(txt: String, col: Color, font_size: int) -> Label:
 	lbl.add_theme_color_override("font_color", col)
 	lbl.add_theme_font_size_override("font_size", font_size)
 	return lbl
+
+
+func _make_pill_panel(bg_col: Color, border_col: Color) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg_col
+	sb.border_color = border_col
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 6
+	sb.content_margin_right = 6
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 2
+	panel.add_theme_stylebox_override("panel", sb)
+	return panel
 
 
 func _on_lobby_status(status_text: String) -> void:
@@ -208,6 +361,7 @@ func _on_match_synced(seed_val: int, my_seat: int, human_seats: Array[int]) -> v
 	local_seat = my_seat
 	selected_uids.clear()
 	kernel.start_match(seed_val, human_seats)
+	_flush_kernel_callouts()
 	_refresh_ui()
 
 
@@ -215,6 +369,7 @@ func _on_remote_action(seat: int, action_type: String, payload: Dictionary) -> v
 	var res: Dictionary = kernel.commit_action(seat, action_type, payload)
 	if res.get("ok", false):
 		_play_event_cues(res.get("events", []))
+		_flush_kernel_callouts()
 		_refresh_ui()
 
 
@@ -222,15 +377,18 @@ func _process(delta: float) -> void:
 	if kernel.clans.is_empty():
 		return
 
-	# Auto-skip Snatch window after 2.5s so 4P mobile pace stays brisk!
+	# Live 2.5s Snatch countdown bar + brisk auto-skip for 4P mobile pace
 	if kernel.phase == RulesKernel.PHASE_SNATCH and kernel.active_seat == local_seat:
 		snatch_timer += delta
+		_update_snatch_bar()
 		if snatch_timer >= SNATCH_WINDOW_SEC:
 			snatch_timer = 0.0
 			_dispatch_local("snatch_skip", {})
 			return
 	else:
 		snatch_timer = 0.0
+		if snatch_strip and snatch_strip.visible:
+			snatch_strip.visible = false
 
 	# Drive deterministic AI rival clans when it is their turn
 	var actor: int = kernel.active_seat
@@ -246,7 +404,25 @@ func _process(delta: float) -> void:
 				var res: Dictionary = kernel.commit_action(actor, String(choice["type"]), choice.get("payload", {}))
 				if res.get("ok", false):
 					_play_event_cues(res.get("events", []))
+					_flush_kernel_callouts()
 					_refresh_ui()
+
+
+func _update_snatch_bar() -> void:
+	if snatch_strip == null:
+		return
+	snatch_strip.visible = true
+	var tile_name: String = String(kernel.last_dumped_tile.get("name", "Tile"))
+	var rem: float = maxf(0.0, SNATCH_WINDOW_SEC - snatch_timer)
+	var ratio: float = clampf(rem / SNATCH_WINDOW_SEC, 0.0, 1.0)
+	if reduced_motion:
+		snatch_label.text = "SNATCH WINDOW: %s (%.1fs)" % [tile_name, rem]
+		snatch_bar_fill.color = DeepPalette.GOLD_BRASS
+	else:
+		snatch_label.text = "SNATCH! %s — %.1fs" % [tile_name, rem]
+		snatch_bar_fill.color = DeepPalette.DANGER_CORAL if ratio < 0.30 else DeepPalette.GOLD_BRASS
+	snatch_bar_fill.anchor_right = ratio
+	snatch_bar_fill.offset_right = 0.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -311,6 +487,7 @@ func _dispatch_local(act_type: String, payload: Dictionary) -> void:
 	if res.get("ok", false):
 		selected_uids.clear()
 		_play_event_cues(res.get("events", []))
+		_flush_kernel_callouts()
 		status_banner = ""
 	else:
 		status_banner = String(res.get("reason", "Action blocked"))
@@ -332,24 +509,43 @@ func _play_event_cues(events: Array) -> void:
 				sfx.play_cue("meld")
 			"snatch_window":
 				sfx.play_cue("snatch")
+			"pot_double":
+				sfx.play_cue("pot_double")
 			"horn":
 				sfx.play_cue("horn")
 			"collapse":
 				sfx.play_cue("blast")
 			"assay_flip":
 				sfx.play_cue("assay_hit")
+			"assay_trap":
+				sfx.play_cue("assay_trap")
 			"expedition_settled":
 				sfx.play_cue("coin")
 			_:
 				sfx.play_cue("card_play")
 
 
+func _flush_kernel_callouts() -> void:
+	if diorama == null:
+		return
+	for c in kernel.pop_callouts():
+		var col: Color = DeepPalette.GOLD_BRASS
+		match String(c.get("color_key", "gold")):
+			"teal":
+				col = DeepPalette.TEAL_VEIN
+			"danger":
+				col = DeepPalette.DANGER_CORAL
+			"violet":
+				col = DeepPalette.DREAM_VIOLET
+		diorama.spawn_callout(String(c["text"]), c["pos"], col)
+
+
 func _refresh_ui() -> void:
 	if kernel.clans.is_empty():
 		return
 
-	# 1. Top Pot & Pillars bar
-	pot_label.text = "POT: %dg [x%d]  •  Delve %d/%d  •  Turn %d/%d" % [
+	# 1. Top Pot, Pillars & Color-Coded Slag Risk Meter
+	pot_label.text = "POT: %dg [x%d] • Delve %d/%d • T%d/%d" % [
 		kernel.pot_gold, kernel.pot_multiplier,
 		kernel.expedition, RulesKernel.EXPEDITIONS_PER_MATCH,
 		mini(kernel.turn_index + 1, RulesKernel.MAX_TURNS), RulesKernel.MAX_TURNS,
@@ -358,8 +554,9 @@ func _refresh_ui() -> void:
 	var p_max: int = int(kernel.mountain.get("max_pillars", 12))
 	pillar_label.text = "PILLARS: %d/%d" % [p_now, p_max]
 	pillar_label.add_theme_color_override("font_color", DeepPalette.DANGER_CORAL if p_now <= 3 else DeepPalette.TEAL_VEIN)
+	_refresh_slag_meter()
 
-	# 2. Clan badges (Gold, Slag, Tricks, Rails, Foreman crown)
+	# 2. Clan badges (Gold, Slag, Tricks, Rails, Foreman crown, active dwarf mood)
 	for child in clan_strip.get_children():
 		child.queue_free()
 	for s in range(RulesKernel.MAX_SEATS):
@@ -367,24 +564,47 @@ func _refresh_ui() -> void:
 		var tag: String = "★" if s == kernel.foreman_seat else ""
 		var esc: String = " [UP]" if bool(c["escaped"]) else ""
 		var active_mark: String = ">" if s == kernel.active_seat else ""
-		var txt: String = "%s%s%s %dg\nW:%d S:%d R:%d%s" % [
+		var mood: String = kernel.get_dwarf_mood(s)
+		var mood_tag: String = ""
+		if mood == "tipsy":
+			mood_tag = " +2"
+		elif mood == "soaked":
+			mood_tag = " WET"
+		var txt: String = "%s%s%s %dg\nW:%d S:%d R:%d%s%s" % [
 			active_mark, tag, String(c["clan"]).substr(0, 6), int(c["gold"]),
-			int(c["tricks_won"]), kernel.compute_slag(s), c["rails"].size(), esc
+			int(c["tricks_won"]), kernel.compute_slag(s), c["rails"].size(), mood_tag, esc
 		]
 		var col: Color = DeepPalette.CLAN_COLORS[s] if s == kernel.active_seat else DeepPalette.INK_MUTED
 		var lbl := _make_label(txt, col, 10)
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		clan_strip.add_child(lbl)
 
-	# 3. Cutaway Mountain Diorama
-	diorama.set_state(kernel.mountain, kernel.active_seam, kernel.foreman_seat, reduced_motion)
+	# 3. Cutaway Mountain Diorama (with Assay lock reveal state)
+	diorama.set_state(
+		kernel.mountain,
+		kernel.active_seam,
+		kernel.foreman_seat,
+		reduced_motion,
+		kernel.assay_reveal_index,
+		kernel.assay_results,
+		kernel.phase
+	)
 
 	# 4. Chronicle & Math note
 	var last_line: String = kernel.chronicle[kernel.chronicle.size() - 1] if kernel.chronicle.size() > 0 else ""
 	chronicle_label.text = status_banner if status_banner != "" else last_line
 	math_label.text = kernel.last_math_note
 
-	# 5. Tailings Belt
+	# 5. Live Trick Table Strip
+	_refresh_trick_strip()
+
+	# 6. Snatch Countdown Strip visibility
+	if kernel.phase == RulesKernel.PHASE_SNATCH and kernel.active_seat == local_seat:
+		_update_snatch_bar()
+	else:
+		snatch_strip.visible = false
+
+	# 7. Tailings Belt
 	for child in belt_box.get_children():
 		child.queue_free()
 	if kernel.tailings_belt.is_empty():
@@ -403,7 +623,7 @@ func _refresh_ui() -> void:
 			)
 			belt_box.add_child(tb)
 
-	# 6. Player Hand (compact overlapping fan; selected cards lift on top)
+	# 8. Player Hand (compact overlapping fan; selected cards lift on top)
 	for child in hand_tray.get_children():
 		child.queue_free()
 	var my_hand: Array = kernel.clans[local_seat]["hand"]
@@ -418,7 +638,7 @@ func _refresh_ui() -> void:
 		hand_tray.add_child(cv)
 	call_deferred("_layout_hand_fan")
 
-	# 7. Contextual Action Buttons (strictly <= 4)
+	# 9. Contextual Action Buttons (strictly <= 4)
 	_build_action_specs()
 	for i in range(action_buttons.size()):
 		var btn: Button = action_buttons[i]
@@ -433,6 +653,69 @@ func _refresh_ui() -> void:
 			btn.visible = false
 
 
+func _refresh_slag_meter() -> void:
+	var my_slag: int = kernel.compute_slag(local_seat)
+	var border_col: Color
+	var text_col: Color
+	var band_txt: String
+	if my_slag <= RulesKernel.KNOCK_SLAG_LIMIT:
+		border_col = Color("#63c785")
+		text_col = Color("#7ee09f")
+		band_txt = "HORN READY"
+	elif my_slag <= 16:
+		border_col = DeepPalette.HEARTH_AMBER
+		text_col = DeepPalette.HEARTH_AMBER
+		band_txt = "CAUTION"
+	else:
+		border_col = DeepPalette.DANGER_CORAL
+		text_col = DeepPalette.DANGER_CORAL
+		band_txt = "DANGER"
+
+	slag_label.text = "SLAG %d • %s" % [my_slag, band_txt]
+	slag_label.add_theme_color_override("font_color", text_col)
+	var sb := slag_badge.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb:
+		sb.border_color = border_col
+
+
+func _refresh_trick_strip() -> void:
+	for child in trick_box.get_children():
+		child.queue_free()
+
+	if kernel.phase == RulesKernel.PHASE_ASSAY:
+		if kernel.assay_results.is_empty():
+			trick_box.add_child(_make_label("Vault unsealing — crack 3 buried tiles", DeepPalette.GOLD_BRASS, 11))
+		else:
+			for r in kernel.assay_results:
+				var t: Dictionary = r["tile"]
+				var delta_v: int = int(r["delta"])
+				var is_trap: bool = bool(t.get("is_trap", false))
+				var col: Color = DeepPalette.DANGER_CORAL if is_trap else DeepPalette.GOLD_BRASS
+				var pill := _make_pill_panel(Color("#1d1822"), col)
+				pill.add_child(_make_label("%s %+dg" % [String(t["short"]), delta_v], col, 10))
+				trick_box.add_child(pill)
+		return
+
+	var summary: Array[Dictionary] = kernel.get_trick_summary()
+	if summary.is_empty():
+		var lead_name: String = String(kernel.clans[kernel.active_seat]["clan"]) if kernel.active_seat >= 0 and kernel.active_seat < kernel.clans.size() else ""
+		var idle_txt: String = "Lead: %s" % lead_name if kernel.phase == RulesKernel.PHASE_DIG else "Phase: %s" % kernel.phase.to_upper()
+		trick_box.add_child(_make_label(idle_txt, DeepPalette.INK_MUTED, 11))
+		return
+
+	for item in summary:
+		var s: int = int(item["seat"])
+		var clan_col: Color = DeepPalette.CLAN_COLORS[s % DeepPalette.CLAN_COLORS.size()]
+		var is_win: bool = bool(item["is_winning"])
+		var bg_c: Color = Color("#2d261a") if is_win else DeepPalette.PANEL_SLATE
+		var border_c: Color = DeepPalette.GOLD_BRASS if is_win else clan_col
+		var pill := _make_pill_panel(bg_c, border_c)
+		var win_prefix: String = "▲ " if is_win else ""
+		var lbl := _make_label(win_prefix + String(item["summary"]), DeepPalette.GOLD_BRASS if is_win else clan_col, 10)
+		pill.add_child(lbl)
+		trick_box.add_child(pill)
+
+
 func _layout_hand_fan() -> void:
 	if hand_tray == null:
 		return
@@ -440,20 +723,26 @@ func _layout_hand_fan() -> void:
 	var count: int = cards.size()
 	if count == 0:
 		return
-	var card_w: float = 60.0
-	var card_h: float = 90.0
+	var card_w: float = 62.0
+	var card_h: float = 92.0
 	var avail_w: float = maxf(card_w, hand_tray.size.x)
 	var step: float = minf(card_w + 4.0, (avail_w - card_w) / maxf(1.0, float(count - 1)))
 	if count == 1:
 		step = 0.0
 	var total_w: float = card_w + step * float(count - 1)
 	var start_x: float = (avail_w - total_w) * 0.5
+	var mid_idx: float = float(count - 1) * 0.5
+
 	for i in range(count):
 		var c: Control = cards[i] as Control
 		if c == null:
 			continue
+		var norm: float = 0.0 if count <= 1 else (float(i) - mid_idx) / maxf(1.0, mid_idx)
+		var arc_y: float = 0.0 if reduced_motion else (norm * norm * 5.0)
 		c.size = Vector2(card_w, card_h)
-		c.position = Vector2(start_x + step * float(i), 14.0)
+		c.position = Vector2(start_x + step * float(i), 14.0 + arc_y)
+		if c is CardView:
+			(c as CardView).set_fan_tilt(norm * 5.5)
 
 
 func _build_action_specs() -> void:
