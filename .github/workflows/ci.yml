@@ -47,8 +47,19 @@ jobs:
 
       - name: Export Web build
         run: |
+          TPL_DIR="$(find "${BLAZIUM_TEMPLATE}" -mindepth 1 -maxdepth 3 -type f -name '*web*' -printf '%h\n' | head -n 1)"
+          echo "Found templates in: ${TPL_DIR}"
+          ls -la "${TPL_DIR}" || true
+          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.local/share/blazium/export_templates"
+          for target in \
+            "$HOME/.local/share/blazium/export_templates/${BLAZIUM_INSTALLED_VERSION}.release" \
+            "$HOME/.local/share/blazium/export_templates/4.3.2.stable.blazium" \
+            "$HOME/.local/share/godot/export_templates/${BLAZIUM_INSTALLED_VERSION}.release" \
+            "$HOME/.local/share/godot/export_templates/4.3.2.stable.blazium"; do
+            [ -e "$target" ] || ln -s "${TPL_DIR}" "$target"
+          done
           mkdir -p dist/blazium/web
-          Blazium --headless --path . --export-release "Web" dist/blazium/web/index.html
+          Blazium --headless --verbose --path . --export-release "Web" dist/blazium/web/index.html
           node blazium/gen-addfiles.mjs --dir dist/blazium/web --version "0.0.0-ci.${GITHUB_RUN_NUMBER}"
           ls -la dist/blazium/web
 
