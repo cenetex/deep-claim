@@ -1,0 +1,39 @@
+; Engine configuration file.
+; Built for Blazium Engine (Godot 4.x fork: https://github.com/blazium-games/blazium).
+; Opens and runs directly in Blazium Engine for Desktop, iOS, Android, and Web.
+
+config_version=5
+
+[application]
+
+config/name="Deep Claim"
+config/description="Procedural dwarf mining simulator with competitive pot, bid, and claim mechanics for 1 to 4 players."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[blazium]
+
+game/game_uid=""
+lobby/mode="scripted"
+lobby/max_players=4
+
+[display]
+
+window/size/viewport_width=390
+window/size/viewport_height=844
+window/size/resizable=true
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=6
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.0666667, 0.0627451, 0.0980392, 1)
+textures/canvas_textures/default_texture_filter=1
