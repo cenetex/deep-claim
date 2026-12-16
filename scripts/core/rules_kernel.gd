@@ -257,8 +257,10 @@ func can_sound_horn(seat: int) -> bool:
 	var c: Dictionary = clans[seat]
 	if phase != PHASE_DIG or seat != active_seat or bool(c["escaped"]):
 		return false
+	if c["hand"].is_empty():
+		return true # Empty hand Clean Escape is always legal, even mid-trick
 	if current_trick.size() > 0:
-		return false # Can only sound the horn at the start of your dig action
+		return false # Normal Horn Knock requires the start of a turn
 	return compute_slag(seat) <= KNOCK_SLAG_LIMIT
 
 
@@ -956,11 +958,25 @@ func _resolve_horn_knock(knocker: int) -> Dictionary:
 		last_math_note = "Horn Escape #%d: Slag %d <= %d -> +%dg" % [escaped_count + 1, knocker_slag, KNOCK_SLAG_LIMIT, payout]
 		_queue_callout("HORN! +%dg" % payout, Vector2(3.5, 1.5), "gold")
 
+	# Guard against empty-handed knocker remaining stuck underground after an undercut
+	if not bool(clans[knocker]["escaped"]) and clans[knocker]["hand"].is_empty():
+		_draw_one(knocker)
+		if clans[knocker]["hand"].is_empty():
+			clans[knocker]["escaped"] = true
+			clans[knocker]["escape_rank"] = _escaped_count()
+
 	# Advance to next active underground clan (Sichuan Bloody End)
 	var remaining: Array[int] = _active_underground_seats()
 	if remaining.size() <= 1:
 		_enter_side_bet_or_assay()
 		return {"ok": true, "reason": "", "events": ["horn", "bloody_end"]}
+
+	if current_trick.size() > 0:
+		var cont: Dictionary = _continue_trick_or_next_turn()
+		var evs: Array = ["horn"]
+		for e in cont.get("events", []):
+			evs.append(e)
+		return {"ok": true, "reason": "", "events": evs}
 
 	for offset in range(1, MAX_SEATS + 1):
 		var cand: int = (knocker + offset) % MAX_SEATS
