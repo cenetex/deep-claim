@@ -34,7 +34,7 @@ jobs:
       - name: Setup Blazium Engine
         uses: blazium-games/setup-blazium-engine@v0.3.0
         with:
-          version: latest-release
+          version: "0.6.927"
           download_template: true
 
       - name: Import project and build script class cache
@@ -44,6 +44,9 @@ jobs:
 
       - name: Run headless kernel tests
         run: Blazium --headless --path . -s res://tests/test_kernel.gd
+
+      - name: Compare every tick with reviewed match fixtures
+        run: Blazium --headless --path . -s res://tests/check_replays.gd
 
       - name: Export Web build
         run: |
