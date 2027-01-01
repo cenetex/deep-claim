@@ -13,3 +13,29 @@ A 60-second **1 to 4 player Arcade Digging Battler** built with **[Blazium Engin
 - **Browser build (GitHub Pages):** https://cenetex.github.io/deep-claim/
 - **Blazium Engine:** Open [project.godot](project.godot) and press **F5**.
 - **Tests:** `python3 tests/verify_project.py`, `lua5.4 blazium/check-lobby.lua`, `Blazium --headless --path . -s res://tests/test_kernel.gd`
+
+### Comparing releases
+
+Use Blazium **0.6.927** on Linux x86-64, the version pinned in both workflows.
+After importing the project run the original same-build tests and the cross-release check separately.
+
+```sh
+Blazium --headless --path . --import
+Blazium --headless --path . -s res://tests/test_kernel.gd
+Blazium --headless --path . -s res://tests/check_replays.gd
+```
+
+The four bot fixtures in `tests/matches.json` specify every external input (seed, no human seats,
+50 ms steps) and the winning seat. Entry zero records the opening state. Each following entry
+is a digest after that tick, including the grid, timers, AI state and generator state. A mismatch
+reports the seed and first changed tick. The checker also tests a one-tile change at tick 7.
+
+For an intentional rule change, review the first difference before regenerating with
+`Blazium --headless --path . -s res://tests/check_replays.gd -- --write`.
+Run the normal check again and include the fixture diff and reason in the rules PR.
+The CI and publish jobs only read fixtures.
+
+After a Web export, run `node tests/check-web.cjs dist/blazium/web` with Playwright 1.62.1 and
+Chromium installed. The check serves the export only on loopback. It waits for a rendered BOOM
+button, presses E and checks that the control switches to its cooldown state. Both workflows
+perform this check before uploading a Web build.
