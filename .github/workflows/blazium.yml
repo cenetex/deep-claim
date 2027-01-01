@@ -112,6 +112,13 @@ jobs:
             --web-variant web_nothreads
           cat dist/blazium/web/addfiles.yml
 
+      - name: Verify rendered controls and keyboard input in Chromium
+        if: ${{ !inputs.publish_lobby_only }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-package-lock playwright@1.62.1
+          node "$RUNNER_TEMP/browser/node_modules/playwright/cli.js" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/check-web.cjs
+
       - name: Upload Web build to Blazium Games
         if: ${{ !inputs.publish_lobby_only }}
         working-directory: dist/blazium/web

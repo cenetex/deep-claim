@@ -62,6 +62,12 @@ jobs:
           node blazium/gen-addfiles.mjs --dir dist/blazium/web --version "0.0.0-ci.${GITHUB_RUN_NUMBER}"
           ls -la dist/blazium/web
 
+      - name: Verify rendered controls and keyboard input in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-package-lock playwright@1.62.1
+          node "$RUNNER_TEMP/browser/node_modules/playwright/cli.js" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/check-web.cjs
+
       - name: Upload Web build artifact
         uses: actions/upload-artifact@v4
         with:

@@ -34,3 +34,8 @@ For an intentional rule change, review the first difference before regenerating 
 `Blazium --headless --path . -s res://tests/check_replays.gd -- --write`.
 Run the normal check again and include the fixture diff and reason in the rules PR.
 The CI and publish jobs only read fixtures.
+
+After a Web export, run `node tests/check-web.cjs dist/blazium/web` with Playwright 1.62.1 and
+Chromium installed. The check serves the export only on loopback. It waits for a rendered BOOM
+button, presses E and checks that the control switches to its cooldown state. Both workflows
+perform this check before uploading a Web build.
