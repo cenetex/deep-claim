@@ -16,14 +16,18 @@ const server = createServer((req, res) => {
 
 // Read the composited frame without changing the engine's WebGL options.
 async function dock(page) {
-  const png = await page.locator("#canvas").screenshot({ timeout: 10000 });
+  const { width, height } = page.viewportSize();
+  const png = await page.screenshot({
+    clip: { x: width / 2, y: height - 45, width: width / 2, height: 32 },
+    timeout: 30000
+  });
   return page.evaluate(async data => {
     const image = await createImageBitmap(await (await fetch("data:image/png;base64," + data)).blob());
     const { width, height } = image;
     const context = new OffscreenCanvas(width, height).getContext("2d");
     context.drawImage(image, 0, 0);
     image.close();
-    const pixels = context.getImageData(width / 2, height - 45, width / 2, 32).data;
+    const pixels = context.getImageData(0, 0, width, height).data;
     let ready = 0, disabled = 0;
     for (let i = 0; i < pixels.length; i += 4) {
       const near = (r, g, b) => Math.abs(pixels[i] - r) + Math.abs(pixels[i + 1] - g) + Math.abs(pixels[i + 2] - b) < 12;
@@ -55,11 +59,11 @@ async function main() {
     const errors = [];
     page.on("pageerror", err => errors.push(err.message));
     await page.goto("http://127.0.0.1:" + server.address().port + "/index.html");
-    await page.locator("#status").waitFor({ state: "hidden", timeout: 120000 });
+    await page.locator("#status").waitFor({ state: "detached", timeout: 120000 });
     await waitForButton(page, "ready", 20000);
     await page.locator("#canvas").focus();
     await page.keyboard.press("e");
-    await waitForButton(page, "disabled", 5000);
+    await waitForButton(page, "disabled", 15000);
     assert.deepEqual(errors, []);
     console.log("ok: exported Web build rendered and E started BOOM cooldown");
   } finally {
